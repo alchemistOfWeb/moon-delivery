@@ -7,7 +7,11 @@ extends Node3D
 ## and speed/risk zones) that get_surface_point/is_blocked/get_zone_factors
 ## expose for entity placement, NavGraph, and Rover movement.
 
-@export var terrain_features: Array[TerrainFeature] = []
+@export var terrain_features: Array[TerrainFeature] = []:
+	set(value):
+		terrain_features = value
+		_connect_feature_signals()
+		_refresh_zone_gizmos()
 
 ## Direction of the always-unreachable pocket (gameplay-only, invisible).
 ## BuildingSpawner places the guaranteed-impossible order here.
@@ -24,9 +28,68 @@ var base_radius: float:
 			return (mv.mesh as SphereMesh).radius
 		return 28.0
 
+const ZONE_GIZMO_COLORS := {
+	TerrainFeature.Kind.PLATEAU: Color(0.3, 0.9, 0.4, 0.35),
+	TerrainFeature.Kind.MOUNTAIN: Color(0.9, 0.6, 0.2, 0.35),
+	TerrainFeature.Kind.CRATER: Color(0.35, 0.45, 0.95, 0.35),
+}
+const ZONE_GIZMO_IMPASSABLE_COLOR := Color(0.95, 0.15, 0.15, 0.45)
+
+var _gizmo_root: Node3D
+
 func _ready() -> void:
 	if terrain_features.is_empty():
 		terrain_features = _build_default_terrain()
+	_connect_feature_signals()
+	if mesh_instance and mesh_instance.mesh and not mesh_instance.mesh.changed.is_connected(_refresh_zone_gizmos):
+		mesh_instance.mesh.changed.connect(_refresh_zone_gizmos)
+	_refresh_zone_gizmos()
+
+func _connect_feature_signals() -> void:
+	for feature in terrain_features:
+		if feature and not feature.changed.is_connected(_refresh_zone_gizmos):
+			feature.changed.connect(_refresh_zone_gizmos)
+
+## Editor-only translucent discs showing where each invisible TerrainFeature
+## zone sits, so hand-editing or brush-sculpting them has visual feedback.
+## Built with no `owner`, so they never get written into the saved scene and
+## never appear during actual gameplay.
+func _refresh_zone_gizmos() -> void:
+	if not Engine.is_editor_hint() or not is_inside_tree():
+		return
+	if _gizmo_root and is_instance_valid(_gizmo_root):
+		_gizmo_root.queue_free()
+	_gizmo_root = Node3D.new()
+	_gizmo_root.name = "_ZoneGizmos"
+	add_child(_gizmo_root)
+	for feature in terrain_features:
+		if feature:
+			_gizmo_root.add_child(_make_zone_marker(feature))
+
+func _make_zone_marker(feature: TerrainFeature) -> MeshInstance3D:
+	var marker := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	var disc_radius: float = maxf(feature.angular_radius * base_radius, 0.05)
+	mesh.top_radius = disc_radius
+	mesh.bottom_radius = disc_radius
+	mesh.height = maxf(base_radius * 0.008, 0.01)
+	mesh.radial_segments = 24
+
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = ZONE_GIZMO_IMPASSABLE_COLOR if feature.impassable else ZONE_GIZMO_COLORS.get(feature.kind, Color(1, 1, 1, 0.3))
+	mesh.material = mat
+	marker.mesh = mesh
+
+	var normal := feature.direction.normalized()
+	var arbitrary := Vector3.RIGHT if absf(normal.dot(Vector3.RIGHT)) < 0.9 else Vector3.FORWARD
+	var tangent := normal.cross(arbitrary).normalized()
+	var basis := Basis.looking_at(tangent, normal)
+	var pos := normal * (base_radius * 1.01) # just above the surface, avoids z-fighting
+	marker.transform = Transform3D(basis, pos)
+	return marker
 
 func get_surface_point(dir: Vector3) -> Vector3:
 	return dir.normalized() * base_radius
