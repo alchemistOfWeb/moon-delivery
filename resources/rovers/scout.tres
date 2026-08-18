@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="RoverData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://entities/RoverData.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"scout"
+display_name = "Скаут"
+base_speed = 6.0
+battery_drain_rate = 2.5
+cargo_capacity = 40.0
+purchase_cost = 0.0
+model_scale = 0.8
+tint = Color(0.85, 0.85, 0.9, 1)

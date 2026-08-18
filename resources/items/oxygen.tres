@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="ItemDef" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://entities/ItemDef.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"oxygen"
+display_name = "Кислород"
+weight_kg = 8.0
+price = 40.0
+icon_color = Color(0.3, 0.62, 1, 1)

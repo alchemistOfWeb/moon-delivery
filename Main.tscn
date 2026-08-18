@@ -1,0 +1,58 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://Main.gd" id="1"]
+[ext_resource type="PackedScene" path="res://world/Moon.tscn" id="2"]
+[ext_resource type="Script" path="res://world/BuildingSpawner.gd" id="3"]
+[ext_resource type="PackedScene" path="res://ui/HUD.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://ui/RoverBar.tscn" id="5"]
+[ext_resource type="PackedScene" path="res://ui/CargoPopup.tscn" id="6"]
+[ext_resource type="PackedScene" path="res://ui/RoverShopPopup.tscn" id="7"]
+[ext_resource type="PackedScene" path="res://ui/PauseMenu.tscn" id="8"]
+[ext_resource type="PackedScene" path="res://ui/EndScreen.tscn" id="9"]
+
+[sub_resource type="Environment" id="Environment_main"]
+background_mode = 1
+background_color = Color(0.02, 0.02, 0.05, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.5, 0.52, 0.6, 1)
+ambient_light_energy = 0.35
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Moon" parent="." instance=ExtResource("2")]
+
+[node name="BuildingsContainer" type="Node3D" parent="."]
+
+[node name="RoversContainer" type="Node3D" parent="."]
+
+[node name="BuildingSpawner" type="Node" parent="."]
+script = ExtResource("3")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_main")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.7, -0.5, 0.5, 0, 0.7, 0.7, -0.7, -0.5, 0.5, 0, 20, 0)
+light_energy = 1.3
+shadow_enabled = true
+
+[node name="CameraRig" type="Node3D" parent="."]
+
+[node name="Camera3D" type="Camera3D" parent="CameraRig"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 45)
+fov = 60.0
+near = 0.1
+far = 1000.0
+
+[node name="HUD" parent="." instance=ExtResource("4")]
+
+[node name="RoverBar" parent="." instance=ExtResource("5")]
+
+[node name="CargoPopup" parent="." instance=ExtResource("6")]
+
+[node name="RoverShopPopup" parent="." instance=ExtResource("7")]
+
+[node name="PauseMenu" parent="." instance=ExtResource("8")]
+
+[node name="EndScreen" parent="." instance=ExtResource("9")]
