@@ -5,6 +5,13 @@ extends EditorPlugin
 ## decal) to Moon.terrain_features via Moon's own analytic raycast_sphere()
 ## for hit-testing; Moon.gd's `terrain_features` setter rebuilds the actual
 ## mesh, so the bump is visible immediately as you drag.
+##
+## The 3D viewport toolbar row only ever holds two small buttons. All the
+## sliders live in a PopupPanel instead of the toolbar itself - an earlier
+## version put everything inline in the toolbar, which was wide enough to
+## force the viewport's minimum width up and squeeze the Inspector dock off
+## to the side. A popup doesn't participate in the docked layout at all, so
+## it can't do that regardless of how many controls are in it.
 
 const BRUSH_MIN_RADIUS := 0.03
 const BRUSH_MAX_RADIUS := 0.8
@@ -22,6 +29,9 @@ const KIND_PRESETS := {
 
 var _toolbar: HBoxContainer
 var _active_toggle: Button
+var _settings_button: Button
+var _settings_popup: PopupPanel
+
 var _kind_option: OptionButton
 var _raise_button: Button
 var _lower_button: Button
@@ -41,12 +51,15 @@ var _sculpting: bool = false
 var _last_stamp_time: int = 0
 
 func _enter_tree() -> void:
+	_settings_popup = _build_settings_popup()
+	EditorInterface.get_base_control().add_child(_settings_popup)
 	_toolbar = _build_toolbar()
 	add_control_to_container(EditorPlugin.CONTAINER_SPATIAL_EDITOR_MENU, _toolbar)
 
 func _exit_tree() -> void:
 	remove_control_from_container(EditorPlugin.CONTAINER_SPATIAL_EDITOR_MENU, _toolbar)
 	_toolbar.queue_free()
+	_settings_popup.queue_free()
 
 func _handles(object: Object) -> bool:
 	return object is Moon
@@ -113,88 +126,103 @@ func _on_kind_selected(_index: int) -> void:
 	_speed_slider.value = preset["speed"]
 	_risk_slider.value = preset["risk"]
 
+func _toggle_settings_popup() -> void:
+	if _settings_popup.visible:
+		_settings_popup.hide()
+		return
+	var btn_rect := _settings_button.get_global_rect()
+	var popup_pos := Vector2i(btn_rect.position.x, btn_rect.end.y)
+	_settings_popup.popup(Rect2i(popup_pos, Vector2i.ZERO))
+
 func _build_toolbar() -> HBoxContainer:
 	var box := HBoxContainer.new()
 	box.name = "MoonSculptToolbar"
 	box.add_child(VSeparator.new())
 
 	_active_toggle = Button.new()
-	_active_toggle.text = "Скульптинг Луны"
+	_active_toggle.text = "Скульптинг"
 	_active_toggle.tooltip_text = "Пока включено: ЛКМ + перетаскивание в 3D-виде лепит рельеф Moon. Для орбиты камеры используйте среднюю кнопку мыши."
 	_active_toggle.toggle_mode = true
 	box.add_child(_active_toggle)
 
+	_settings_button = Button.new()
+	_settings_button.text = "⚙"
+	_settings_button.tooltip_text = "Настройки кисти (тип зоны, радиус, сила, скорость, риск)"
+	_settings_button.pressed.connect(_toggle_settings_popup)
+	box.add_child(_settings_button)
+
+	return box
+
+func _build_settings_popup() -> PopupPanel:
+	var popup := PopupPanel.new()
+	popup.name = "MoonSculptSettings"
+
+	var vbox := VBoxContainer.new()
+	popup.add_child(vbox)
+
+	var kind_row := HBoxContainer.new()
+	vbox.add_child(kind_row)
 	_kind_option = OptionButton.new()
 	_kind_option.add_item("Гора", TerrainFeature.Kind.MOUNTAIN)
 	_kind_option.add_item("Кратер", TerrainFeature.Kind.CRATER)
 	_kind_option.add_item("Плато", TerrainFeature.Kind.PLATEAU)
 	_kind_option.item_selected.connect(_on_kind_selected)
-	box.add_child(_kind_option)
+	kind_row.add_child(_kind_option)
 
+	var mode_row := HBoxContainer.new()
+	vbox.add_child(mode_row)
 	_mode_group = ButtonGroup.new()
 	_raise_button = Button.new()
 	_raise_button.text = "Поднять"
 	_raise_button.toggle_mode = true
 	_raise_button.button_pressed = true
 	_raise_button.button_group = _mode_group
-	box.add_child(_raise_button)
-
+	mode_row.add_child(_raise_button)
 	_lower_button = Button.new()
 	_lower_button.text = "Опустить"
 	_lower_button.toggle_mode = true
 	_lower_button.button_group = _mode_group
-	box.add_child(_lower_button)
+	mode_row.add_child(_lower_button)
 
 	_impassable_toggle = Button.new()
 	_impassable_toggle.text = "Непроходимо"
 	_impassable_toggle.toggle_mode = true
-	box.add_child(_impassable_toggle)
+	vbox.add_child(_impassable_toggle)
 
-	box.add_child(VSeparator.new())
+	vbox.add_child(HSeparator.new())
 
-	box.add_child(_make_label("Радиус"))
 	_radius_slider = _make_slider(BRUSH_MIN_RADIUS, BRUSH_MAX_RADIUS, 0.01, 0.18)
-	box.add_child(_radius_slider)
-	_radius_value_label = _make_value_label()
-	box.add_child(_radius_value_label)
-	_radius_slider.value_changed.connect(func(v): _radius_value_label.text = "%.2f" % v)
-	_radius_value_label.text = "%.2f" % _radius_slider.value
+	_radius_value_label = _add_slider_row(vbox, "Радиус", _radius_slider)
 
-	box.add_child(_make_label("Сила"))
 	_strength_slider = _make_slider(STRENGTH_MIN, STRENGTH_MAX, 0.05, 1.0)
-	box.add_child(_strength_slider)
-	_strength_value_label = _make_value_label()
-	box.add_child(_strength_value_label)
-	_strength_slider.value_changed.connect(func(v): _strength_value_label.text = "%.2f" % v)
-	_strength_value_label.text = "%.2f" % _strength_slider.value
+	_strength_value_label = _add_slider_row(vbox, "Сила", _strength_slider)
 
-	box.add_child(_make_label("Скорость"))
 	_speed_slider = _make_slider(SLIDER_MIN, SLIDER_MAX, 0.05, 0.7)
-	box.add_child(_speed_slider)
-	_speed_value_label = _make_value_label()
-	box.add_child(_speed_value_label)
-	_speed_slider.value_changed.connect(func(v): _speed_value_label.text = "%.2f" % v)
-	_speed_value_label.text = "%.2f" % _speed_slider.value
+	_speed_value_label = _add_slider_row(vbox, "Скорость", _speed_slider)
 
-	box.add_child(_make_label("Риск"))
 	_risk_slider = _make_slider(SLIDER_MIN, SLIDER_MAX, 0.05, 1.5)
-	box.add_child(_risk_slider)
-	_risk_value_label = _make_value_label()
-	box.add_child(_risk_value_label)
-	_risk_slider.value_changed.connect(func(v): _risk_value_label.text = "%.2f" % v)
-	_risk_value_label.text = "%.2f" % _risk_slider.value
+	_risk_value_label = _add_slider_row(vbox, "Риск", _risk_slider)
 
-	return box
+	return popup
 
-func _make_label(text: String) -> Label:
-	var l := Label.new()
-	l.text = text
-	return l
+func _add_slider_row(parent: VBoxContainer, label_text: String, slider: HSlider) -> Label:
+	var row := HBoxContainer.new()
+	parent.add_child(row)
 
-func _make_value_label() -> Label:
-	var l := Label.new()
-	l.custom_minimum_size = Vector2(36, 0)
-	return l
+	var label := Label.new()
+	label.text = label_text
+	label.custom_minimum_size = Vector2(70, 0)
+	row.add_child(label)
+
+	row.add_child(slider)
+
+	var value_label := Label.new()
+	value_label.custom_minimum_size = Vector2(40, 0)
+	value_label.text = "%.2f" % slider.value
+	row.add_child(value_label)
+	slider.value_changed.connect(func(v): value_label.text = "%.2f" % v)
+
+	return value_label
 
 func _make_slider(min_v: float, max_v: float, step: float, default_v: float) -> HSlider:
 	var s := HSlider.new()
@@ -202,5 +230,5 @@ func _make_slider(min_v: float, max_v: float, step: float, default_v: float) -> 
 	s.max_value = max_v
 	s.step = step
 	s.value = default_v
-	s.custom_minimum_size = Vector2(80, 0)
+	s.custom_minimum_size = Vector2(140, 0)
 	return s
