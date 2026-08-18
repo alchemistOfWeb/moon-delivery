@@ -26,8 +26,8 @@ const ORBIT_SPEED := 0.01
 const ZOOM_STEP_FACTOR := 0.3
 
 @onready var moon: Moon = $Moon
-@onready var buildings_container: Node3D = $BuildingsContainer
-@onready var rovers_container: Node3D = $RoversContainer
+@onready var buildings_container: Node3D = $Moon/BuildingsContainer
+@onready var rovers_container: Node3D = $Moon/RoversContainer
 @onready var building_spawner: BuildingSpawner = $BuildingSpawner
 @onready var camera_rig: Node3D = $CameraRig
 @onready var camera: Camera3D = $CameraRig/Camera3D
@@ -98,7 +98,7 @@ func _build_base() -> void:
 	var normal := GameState.base_direction.normalized()
 	var scene: PackedScene = load(BASE_MODEL_PATH)
 	var model := scene.instantiate()
-	add_child(model)
+	moon.add_child(model)
 	var arbitrary := Vector3.RIGHT if absf(normal.dot(Vector3.RIGHT)) < 0.9 else Vector3.FORWARD
 	var forward := normal.cross(arbitrary).normalized()
 	model.global_transform = Transform3D(Basis.looking_at(forward, normal), pos)
@@ -172,8 +172,9 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
 	if event.position.distance_to(_drag_start) > DRAG_THRESHOLD:
 		_drag_moved = true
 	if _drag_moved:
-		_yaw -= delta.x * ORBIT_SPEED
-		_pitch = clampf(_pitch - delta.y * ORBIT_SPEED, -1.4, 1.4)
+		# Positive drag = grab-and-spin feel: the surface under the cursor follows the drag.
+		_yaw += delta.x * ORBIT_SPEED
+		_pitch = clampf(_pitch + delta.y * ORBIT_SPEED, -1.4, 1.4)
 
 func _handle_click(button: int, screen_pos: Vector2) -> void:
 	if button == MOUSE_BUTTON_RIGHT:

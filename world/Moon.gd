@@ -4,7 +4,7 @@ extends Node3D
 ## relief pieces. get_surface_point/is_blocked/get_zone_factors are the single
 ## source of truth used for mesh generation, entity placement, and NavGraph.
 
-@export var base_radius: float = 14.0
+@export var base_radius: float = 28.0
 @export var visual_subdivisions: int = 4
 @export var terrain_features: Array[TerrainFeature] = []
 
