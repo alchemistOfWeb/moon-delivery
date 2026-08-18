@@ -24,6 +24,7 @@ func setup(dir: Vector3, model_path: String) -> void:
 	var model := scene.instantiate()
 	model_pivot.add_child(model)
 	_place_on_surface()
+	ModelUtil.snap_to_base(model, model_pivot)
 	_order_cooldown = randf_range(MIN_FIRST_ORDER_DELAY, MAX_FIRST_ORDER_DELAY)
 	order_label.text = ""
 

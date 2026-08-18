@@ -6,7 +6,7 @@
 script = ExtResource("1")
 id = &"heavy_hauler"
 display_name = "Тяжеловоз"
-base_speed = 2.5
+base_speed = 5.0
 battery_drain_rate = 1.4
 cargo_capacity = 160.0
 purchase_cost = 1200.0

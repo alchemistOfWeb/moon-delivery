@@ -190,3 +190,4 @@ func _build_model() -> void:
 	model.scale = Vector3.ONE * data.model_scale
 	ModelUtil.apply_tint(model, data.tint)
 	model_pivot.add_child(model)
+	ModelUtil.snap_to_base(model, model_pivot)

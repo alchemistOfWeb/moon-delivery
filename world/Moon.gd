@@ -1,16 +1,31 @@
+@tool
 class_name Moon
 extends Node3D
 ## The moon: a deformed sphere built from an exported list of TerrainFeature
 ## relief pieces. get_surface_point/is_blocked/get_zone_factors are the single
 ## source of truth used for mesh generation, entity placement, and NavGraph.
+##
+## @tool so the sphere is visible and sculptable in the editor, not just at
+## runtime - see addons/moon_sculpt for the brush that edits terrain_features.
 
-@export var base_radius: float = 28.0
-@export var visual_subdivisions: int = 4
-@export var terrain_features: Array[TerrainFeature] = []
+@export var base_radius: float = 28.0:
+	set(value):
+		base_radius = value
+		_rebuild_if_ready()
+@export var visual_subdivisions: int = 4:
+	set(value):
+		visual_subdivisions = value
+		_rebuild_if_ready()
+@export var terrain_features: Array[TerrainFeature] = []:
+	set(value):
+		terrain_features = value
+		_connect_feature_signals()
+		_rebuild_if_ready()
 
-## Direction of the always-unreachable pocket, set while building the default
-## terrain. BuildingSpawner places the guaranteed-impossible order here.
-var impossible_pocket_direction: Vector3 = Vector3.ZERO
+## Direction of the always-unreachable pocket. Exported so it survives saving
+## the scene once sculpted terrain replaces the generated default - the
+## BuildingSpawner places the guaranteed-impossible order here.
+@export var impossible_pocket_direction: Vector3 = Vector3.ZERO
 
 @onready var mesh_instance: MeshInstance3D = $MeshVisual
 @onready var pick_shape: CollisionShape3D = $PickBody/CollisionShape3D
@@ -18,8 +33,25 @@ var impossible_pocket_direction: Vector3 = Vector3.ZERO
 func _ready() -> void:
 	if terrain_features.is_empty():
 		terrain_features = _build_default_terrain()
+	_connect_feature_signals()
+	rebuild()
+
+## Public so the sculpt brush (and hand-edits picked up via the setters above)
+## can force a fresh mesh/collider after changing terrain_features.
+func rebuild() -> void:
+	if not is_inside_tree():
+		return
 	_build_visual_mesh()
 	_build_picking_collider()
+
+func _rebuild_if_ready() -> void:
+	if is_inside_tree():
+		rebuild()
+
+func _connect_feature_signals() -> void:
+	for feature in terrain_features:
+		if feature and not feature.changed.is_connected(rebuild):
+			feature.changed.connect(rebuild)
 
 func get_surface_point(dir: Vector3) -> Vector3:
 	var d := dir.normalized()

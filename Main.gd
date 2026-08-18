@@ -96,12 +96,17 @@ func _load_rover_types(paths: Array) -> Array[RoverData]:
 func _build_base() -> void:
 	var pos := moon.get_surface_point(GameState.base_direction)
 	var normal := GameState.base_direction.normalized()
-	var scene: PackedScene = load(BASE_MODEL_PATH)
-	var model := scene.instantiate()
-	moon.add_child(model)
 	var arbitrary := Vector3.RIGHT if absf(normal.dot(Vector3.RIGHT)) < 0.9 else Vector3.FORWARD
 	var forward := normal.cross(arbitrary).normalized()
-	model.global_transform = Transform3D(Basis.looking_at(forward, normal), pos)
+
+	var pivot := Node3D.new()
+	moon.add_child(pivot)
+	pivot.global_transform = Transform3D(Basis.looking_at(forward, normal), pos)
+
+	var scene: PackedScene = load(BASE_MODEL_PATH)
+	var model := scene.instantiate()
+	pivot.add_child(model)
+	ModelUtil.snap_to_base(model, pivot)
 
 func _spawn_rover(data: RoverData) -> void:
 	var rover: Rover = ROVER_SCENE.instantiate()
