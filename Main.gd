@@ -5,7 +5,6 @@ extends Node3D
 
 const ROVER_SCENE := preload("res://entities/Rover.tscn")
 const BASE_MODEL_PATH := "res://assets/kenney_space_kit/Models/GLTF format/hangar_largeA.glb"
-const MOON_PICK_LAYER := 2
 
 const ITEM_RESOURCE_PATHS := [
 	"res://resources/items/oxygen.tres",
@@ -187,7 +186,7 @@ func _handle_click(button: int, screen_pos: Vector2) -> void:
 			EventBus.rover_deselected.emit()
 		return
 
-	var hit_dir := _raycast_moon_direction(screen_pos)
+	var hit_dir := Moon.raycast_sphere(camera, screen_pos, moon.global_position, moon.base_radius)
 	if hit_dir == Vector3.ZERO:
 		return
 	var building := _find_building_near(hit_dir)
@@ -196,17 +195,6 @@ func _handle_click(button: int, screen_pos: Vector2) -> void:
 	EventBus.map_point_clicked.emit(building)
 	if selected_rover:
 		selected_rover.dispatch_to(building)
-
-func _raycast_moon_direction(screen_pos: Vector2) -> Vector3:
-	var from := camera.project_ray_origin(screen_pos)
-	var to := from + camera.project_ray_normal(screen_pos) * (moon.base_radius * 20.0)
-	var space_state := get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.create(from, to)
-	query.collision_mask = MOON_PICK_LAYER
-	var result := space_state.intersect_ray(query)
-	if result.is_empty():
-		return Vector3.ZERO
-	return (result.position as Vector3).normalized()
 
 func _find_building_near(dir: Vector3) -> OutpostBuilding:
 	var closest: OutpostBuilding = null

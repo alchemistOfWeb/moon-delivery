@@ -1,14 +1,377 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=4 uid="uid://pfi3sbcudvb2"]
 
-[ext_resource type="Script" path="res://world/Moon.gd" id="1"]
+[ext_resource type="Script" uid="uid://lsyrhw0kuiba" path="res://world/Moon.gd" id="1"]
+[ext_resource type="Script" uid="uid://kkb6dw8imybm" path="res://world/TerrainFeature.gd" id="2_7nwau"]
+[ext_resource type="Texture2D" path="res://assets/textures/moon/moon_diffuse_1k.jpg" id="tex_diff"]
+[ext_resource type="Texture2D" path="res://assets/textures/moon/moon_normal_1k.jpg" id="tex_norm"]
+[ext_resource type="Texture2D" path="res://assets/textures/moon/moon_roughness_1k.jpg" id="tex_rough"]
+
+[sub_resource type="Resource" id="Resource_xpc2t"]
+script = ExtResource("2_7nwau")
+kind = 2
+direction = Vector3(0.74420846, 0.24806947, -0.6201737)
+angular_radius = 0.3
+height = 0.4
+speed_multiplier = 1.3
+risk_multiplier = 0.6
+
+[sub_resource type="Resource" id="Resource_ctmbc"]
+script = ExtResource("2_7nwau")
+kind = 2
+direction = Vector3(-0.91132236, -0.13018891, -0.39056677)
+angular_radius = 0.28
+height = 0.35
+speed_multiplier = 1.25
+risk_multiplier = 0.65
+
+[sub_resource type="Resource" id="Resource_5ykwa"]
+script = ExtResource("2_7nwau")
+kind = 2
+direction = Vector3(-0.22941573, 0.6882472, 0.6882472)
+angular_radius = 0.25
+height = 0.3
+speed_multiplier = 1.2
+risk_multiplier = 0.7
+
+[sub_resource type="Resource" id="Resource_iomdx"]
+script = ExtResource("2_7nwau")
+kind = 2
+direction = Vector3(0.11684125, -0.87630934, -0.467365)
+angular_radius = 0.3
+height = 0.35
+speed_multiplier = 1.3
+risk_multiplier = 0.6
+
+[sub_resource type="Resource" id="Resource_rqji4"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.8320503, -0.44376016, 0.33282015)
+angular_radius = 0.32
+height = 1.1
+speed_multiplier = 0.65
+risk_multiplier = 1.6
+
+[sub_resource type="Resource" id="Resource_eok4v"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(-0.5391639, 0.5391639, -0.6469967)
+angular_radius = 0.3
+height = 1.0
+speed_multiplier = 0.7
+risk_multiplier = 1.5
+
+[sub_resource type="Resource" id="Resource_7stq3"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.21661215, 0.32491824, -0.92060167)
+angular_radius = 0.28
+height = 1.0
+speed_multiplier = 0.7
+risk_multiplier = 1.55
+
+[sub_resource type="Resource" id="Resource_dqss3"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(-0.87904906, -0.4653789, 0.10341754)
+angular_radius = 0.22
+height = 1.8
+impassable = true
+
+[sub_resource type="Resource" id="Resource_2obyy"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.16104844, 0.91260785, -0.3757797)
+height = 1.8
+impassable = true
+
+[sub_resource type="Resource" id="Resource_bjxkl"]
+script = ExtResource("2_7nwau")
+direction = Vector3(0.62882817, 0.62882817, 0.45732957)
+angular_radius = 0.24
+height = -1.4
+impassable = true
+
+[sub_resource type="Resource" id="Resource_iexf0"]
+script = ExtResource("2_7nwau")
+direction = Vector3(-0.3193478, -0.74514484, 0.585471)
+height = -1.2
+impassable = true
+
+[sub_resource type="Resource" id="Resource_84ype"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(-0.019851387, -0.23274878, 0.97233427)
+angular_radius = 0.17230980543168334
+height = 1.6
+impassable = true
+
+[sub_resource type="Resource" id="Resource_c7ow0"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.026366532, -0.4438119, 0.895732)
+angular_radius = 0.17230980543168334
+height = 1.6
+impassable = true
+
+[sub_resource type="Resource" id="Resource_k6qqq"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.18697625, -0.57425606, 0.79703814)
+angular_radius = 0.17230980543168334
+height = 1.6
+impassable = true
+
+[sub_resource type="Resource" id="Resource_r1n12"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.4006304, -0.5742561, 0.71395046)
+angular_radius = 0.17230980543168334
+height = 1.6
+impassable = true
+
+[sub_resource type="Resource" id="Resource_l88h3"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.5857203, -0.4438119, 0.6782055)
+angular_radius = 0.17230980543168334
+height = 1.6
+impassable = true
+
+[sub_resource type="Resource" id="Resource_2mcf5"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.6715479, -0.23274878, 0.70345676)
+angular_radius = 0.17230980543168334
+height = 1.6
+impassable = true
+
+[sub_resource type="Resource" id="Resource_hfprg"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.62533003, -0.021685647, 0.7800591)
+angular_radius = 0.17230980543168334
+height = 1.6
+impassable = true
+
+[sub_resource type="Resource" id="Resource_nhnsh"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.46472025, 0.10875854, 0.8787529)
+angular_radius = 0.17230980543168334
+height = 1.6
+impassable = true
+
+[sub_resource type="Resource" id="Resource_h6kir"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.25106612, 0.10875854, 0.9618406)
+angular_radius = 0.17230980543168334
+height = 1.6
+impassable = true
+
+[sub_resource type="Resource" id="Resource_qgxi2"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.06597623, -0.021685645, 0.99758554)
+angular_radius = 0.17230980543168334
+height = 1.6
+impassable = true
+
+[sub_resource type="Resource" id="Resource_lgm2f"]
+script = ExtResource("2_7nwau")
+direction = Vector3(-0.12831388, 0.3336738, 0.9339151)
+angular_radius = 0.36
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_q4j0s"]
+script = ExtResource("2_7nwau")
+direction = Vector3(-0.17850746, 0.34478736, 0.9215513)
+angular_radius = 0.36
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_clu11"]
+script = ExtResource("2_7nwau")
+direction = Vector3(-0.58781844, 0.31015843, 0.7471755)
+angular_radius = 0.36
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_wqeqd"]
+script = ExtResource("2_7nwau")
+direction = Vector3(-0.58781844, 0.31015843, 0.7471755)
+angular_radius = 0.36
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_83kvv"]
+script = ExtResource("2_7nwau")
+direction = Vector3(0.38887897, 0.5199176, 0.76056486)
+angular_radius = 0.36
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_eac74"]
+script = ExtResource("2_7nwau")
+direction = Vector3(0.4104863, 0.46951595, 0.78170055)
+angular_radius = 0.36
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_wqey8"]
+script = ExtResource("2_7nwau")
+direction = Vector3(0.16997704, 0.67880964, 0.71437055)
+angular_radius = 0.36
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_qxsn3"]
+script = ExtResource("2_7nwau")
+direction = Vector3(0.17007473, 0.95008343, 0.2615647)
+angular_radius = 0.12
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_8iicx"]
+script = ExtResource("2_7nwau")
+direction = Vector3(-0.13915245, 0.9361953, 0.32276142)
+angular_radius = 0.12
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_ti5we"]
+script = ExtResource("2_7nwau")
+direction = Vector3(-0.1329251, 0.9327333, 0.3351711)
+angular_radius = 0.12
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_gsktj"]
+script = ExtResource("2_7nwau")
+direction = Vector3(-0.12572812, 0.93279076, 0.33777785)
+angular_radius = 0.12
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_ejvsj"]
+script = ExtResource("2_7nwau")
+direction = Vector3(-0.10348353, 0.9387172, 0.32878757)
+angular_radius = 0.17
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_a3it4"]
+script = ExtResource("2_7nwau")
+direction = Vector3(0.073258676, 0.93722963, 0.34093088)
+angular_radius = 0.17
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_6ndke"]
+script = ExtResource("2_7nwau")
+direction = Vector3(0.18358788, 0.9391754, 0.29024994)
+angular_radius = 0.17
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_rn5oq"]
+script = ExtResource("2_7nwau")
+direction = Vector3(0.28272888, 0.8660657, 0.4123041)
+angular_radius = 0.17
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_s5iua"]
+script = ExtResource("2_7nwau")
+direction = Vector3(0.35406476, 0.92028487, 0.1664749)
+angular_radius = 0.17
+height = 1.0
+
+[sub_resource type="Resource" id="Resource_rq7he"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.2371146, 0.9290889, 0.28384963)
+angular_radius = 0.17
+height = 1.0
+speed_multiplier = 0.7
+risk_multiplier = 1.5
+
+[sub_resource type="Resource" id="Resource_svrpn"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.34722963, 0.8922048, 0.2887943)
+angular_radius = 0.17
+height = 1.0
+speed_multiplier = 0.7
+risk_multiplier = 1.5
+
+[sub_resource type="Resource" id="Resource_eenxl"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.34593958, 0.8589292, 0.37757963)
+angular_radius = 0.17
+height = 1.0
+speed_multiplier = 0.7
+risk_multiplier = 1.5
+
+[sub_resource type="Resource" id="Resource_2gwdv"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.3470755, 0.85868144, 0.37710047)
+angular_radius = 0.17
+height = 1.0
+speed_multiplier = 0.7
+risk_multiplier = 1.5
+
+[sub_resource type="Resource" id="Resource_1cri5"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.35798335, 0.85410285, 0.3773014)
+angular_radius = 0.17
+height = 1.0
+speed_multiplier = 0.7
+risk_multiplier = 1.5
+
+[sub_resource type="Resource" id="Resource_5pxvt"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.36646226, 0.849467, 0.37962005)
+angular_radius = 0.17
+height = 1.0
+speed_multiplier = 0.7
+risk_multiplier = 1.5
+
+[sub_resource type="Resource" id="Resource_487rd"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.49604875, 0.80481046, 0.3259077)
+angular_radius = 0.17
+height = 1.0
+speed_multiplier = 0.7
+risk_multiplier = 1.5
+
+[sub_resource type="Resource" id="Resource_tm1bl"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.34457824, 0.8760501, 0.33734572)
+angular_radius = 0.33999999999999997
+height = 0.65
+speed_multiplier = 0.7
+risk_multiplier = 1.5
+
+[sub_resource type="Resource" id="Resource_f56qm"]
+script = ExtResource("2_7nwau")
+kind = 1
+direction = Vector3(0.5555907, 0.8193263, -0.14150448)
+angular_radius = 0.33999999999999997
+height = 0.65
+speed_multiplier = 0.7
+risk_multiplier = 1.5
+
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_moon"]
+albedo_texture = ExtResource("tex_diff")
+roughness_texture = ExtResource("tex_rough")
+normal_enabled = true
+normal_texture = ExtResource("tex_norm")
+
+[sub_resource type="SphereMesh" id="SphereMesh_moon"]
+material = SubResource("StandardMaterial3D_moon")
+radius = 28.0
+height = 56.0
+radial_segments = 64
+rings = 32
 
 [node name="Moon" type="Node3D"]
 script = ExtResource("1")
+terrain_features = Array[ExtResource("2_7nwau")]([SubResource("Resource_xpc2t"), SubResource("Resource_ctmbc"), SubResource("Resource_5ykwa"), SubResource("Resource_iomdx"), SubResource("Resource_rqji4"), SubResource("Resource_eok4v"), SubResource("Resource_7stq3"), SubResource("Resource_dqss3"), SubResource("Resource_2obyy"), SubResource("Resource_bjxkl"), SubResource("Resource_iexf0"), SubResource("Resource_84ype"), SubResource("Resource_c7ow0"), SubResource("Resource_k6qqq"), SubResource("Resource_r1n12"), SubResource("Resource_l88h3"), SubResource("Resource_2mcf5"), SubResource("Resource_hfprg"), SubResource("Resource_nhnsh"), SubResource("Resource_h6kir"), SubResource("Resource_qgxi2"), SubResource("Resource_lgm2f"), SubResource("Resource_q4j0s"), SubResource("Resource_clu11"), SubResource("Resource_wqeqd"), SubResource("Resource_83kvv"), SubResource("Resource_eac74"), SubResource("Resource_wqey8"), SubResource("Resource_qxsn3"), SubResource("Resource_8iicx"), SubResource("Resource_ti5we"), SubResource("Resource_gsktj"), SubResource("Resource_ejvsj"), SubResource("Resource_a3it4"), SubResource("Resource_6ndke"), SubResource("Resource_rn5oq"), SubResource("Resource_s5iua"), SubResource("Resource_rq7he"), SubResource("Resource_svrpn"), SubResource("Resource_eenxl"), SubResource("Resource_2gwdv"), SubResource("Resource_1cri5"), SubResource("Resource_5pxvt"), SubResource("Resource_487rd"), SubResource("Resource_tm1bl"), SubResource("Resource_f56qm")])
+impossible_pocket_direction = Vector3(0.3508783, -0.25062737, 0.90225846)
 
 [node name="MeshVisual" type="MeshInstance3D" parent="."]
-
-[node name="PickBody" type="StaticBody3D" parent="."]
-collision_layer = 2
-collision_mask = 0
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="PickBody"]
+mesh = SubResource("SphereMesh_moon")

@@ -1,0 +1,5 @@
+Moon surface textures (moon_diffuse_1k.jpg, moon_normal_1k.jpg, moon_roughness_1k.jpg)
+
+Source: "Moon 02" by Poly Haven (https://polyhaven.com/a/moon_02)
+License: CC0 1.0 (public domain) - https://polyhaven.com/license
+Attribution is not required but is given here.
