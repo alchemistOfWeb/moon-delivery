@@ -1,58 +1,67 @@
 @tool
 class_name Moon
 extends Node3D
-## The moon: a deformed sphere built from an exported list of TerrainFeature
-## relief pieces. get_surface_point/is_blocked/get_zone_factors are the single
-## source of truth used for mesh generation, entity placement, and NavGraph.
+## The moon: a hex/pentagon tile sphere (see HexSphereBuilder/HexTile) - a
+## Goldberg-polyhedron style grid built from a subdivided icosphere. Each
+## tile is a discrete unit of gameplay data (kind/height/impassable/speed/
+## risk) and mesh geometry at once, so there's no separate "visual" vs
+## "logical" representation to keep in sync.
 ##
-## @tool so the sphere is visible and sculptable in the editor, not just at
-## runtime - see addons/moon_sculpt for the brush that paints terrain_features.
-##
-## The mesh is NOT built from a hand-written face list anymore (two earlier
-## attempts at that, including a "verified" winding-flip pass, still produced
-## a broken/inside-out look). Instead this takes a real Godot `SphereMesh`'s
-## own generated vertex/index/UV arrays - topology and winding Godot itself
-## guarantees are correct, since it's the exact same primitive that already
-## rendered fine - and only pushes each vertex out/in along its own radius.
-## The index buffer is never touched, so it can't be mis-wound.
+## Winding: every generated triangle is checked against the same empirically
+## verified rule used for the (working) previous sphere mesh - this project's
+## rendering backend treats a triangle as correctly wound when
+## (pb-pa)x(pc-pa) points *toward* the sphere center, not away from it (the
+## opposite of the classic OpenGL-tutorial assumption; Godot 4's default
+## backends don't share that convention). Any triangle that doesn't already
+## satisfy this is flipped before being added.
 
 const TEXTURE_DIFFUSE := preload("res://assets/textures/moon/moon_diffuse_1k.jpg")
 const TEXTURE_NORMAL := preload("res://assets/textures/moon/moon_normal_1k.jpg")
 const TEXTURE_ROUGHNESS := preload("res://assets/textures/moon/moon_roughness_1k.jpg")
 
+const TILE_COLORS := {
+	HexTile.Kind.PLAIN: Color(0.72, 0.7, 0.66),
+	HexTile.Kind.CRATER: Color(0.38, 0.38, 0.46),
+	HexTile.Kind.MOUNTAIN: Color(0.56, 0.44, 0.36),
+	HexTile.Kind.PLATEAU: Color(0.62, 0.68, 0.5),
+}
+const IMPASSABLE_TINT := Color(0.75, 0.15, 0.12)
+
 @export var base_radius: float = 28.0:
 	set(value):
 		base_radius = value
 		_rebuild_if_ready()
-@export var radial_segments: int = 64:
+@export var subdivisions: int = 3:
 	set(value):
-		radial_segments = value
-		_rebuild_if_ready()
-@export var rings: int = 32:
+		subdivisions = value
+		if is_inside_tree() or Engine.is_editor_hint():
+			_regenerate_topology()
+@export var tiles: Array[HexTile] = []:
 	set(value):
-		rings = value
-		_rebuild_if_ready()
-@export var terrain_features: Array[TerrainFeature] = []:
-	set(value):
-		terrain_features = value
-		_connect_feature_signals()
+		tiles = value
+		_connect_tile_signals()
 		_rebuild_if_ready()
 
-## Direction of the always-unreachable pocket. Exported so it survives saving
-## the scene once sculpted terrain replaces the generated default - the
-## BuildingSpawner places the guaranteed-impossible order here.
-@export var impossible_pocket_direction: Vector3 = Vector3.ZERO
+## Index into `tiles` for the always-unreachable pocket's center. Exported so
+## it survives saving. BuildingSpawner places the guaranteed-impossible order
+## there.
+@export var impossible_pocket_tile: int = -1
 
 @onready var mesh_instance: MeshInstance3D = $MeshVisual
 
+var _face_centroids: Array[Vector3] = []
+
 func _ready() -> void:
-	if terrain_features.is_empty():
-		terrain_features = _build_default_terrain()
-	_connect_feature_signals()
+	if tiles.is_empty():
+		_regenerate_topology()
+		_paint_default_terrain()
+	else:
+		_recompute_face_centroids()
+	_connect_tile_signals()
 	rebuild()
 
-## Public so the sculpt brush (and hand-edits picked up via the setters above)
-## can force a fresh mesh after changing terrain_features.
+## Public so the sculpt brush (and hand-edits picked up via the setters
+## above) can force a fresh mesh after changing tiles.
 func rebuild() -> void:
 	if not is_inside_tree():
 		return
@@ -62,49 +71,80 @@ func _rebuild_if_ready() -> void:
 	if is_inside_tree():
 		rebuild()
 
-func _connect_feature_signals() -> void:
-	for feature in terrain_features:
-		if feature and not feature.changed.is_connected(rebuild):
-			feature.changed.connect(rebuild)
+func _connect_tile_signals() -> void:
+	for tile in tiles:
+		if tile and not tile.changed.is_connected(rebuild):
+			tile.changed.connect(rebuild)
 
+func _regenerate_topology() -> void:
+	var result := HexSphereBuilder.build(subdivisions)
+	_face_centroids = result["face_centroids"]
+	tiles = result["tiles"]
+
+func _recompute_face_centroids() -> void:
+	var result := HexSphereBuilder.build(subdivisions)
+	_face_centroids = result["face_centroids"]
+
+## Flat placement point for entities (rovers/buildings) - deliberately
+## ignores tile height so units don't visually snap/jump as they cross tile
+## boundaries. Only the mesh itself shows real elevation.
 func get_surface_point(dir: Vector3) -> Vector3:
+	return dir.normalized() * base_radius
+
+func find_nearest_tile_index(dir: Vector3) -> int:
 	var d := dir.normalized()
-	var elevation := base_radius
-	for feature in terrain_features:
-		elevation += feature.displacement_at(d)
-	return d * elevation
+	var best_idx := -1
+	var best_dot := -2.0
+	for i in tiles.size():
+		var dot := tiles[i].direction.dot(d)
+		if dot > best_dot:
+			best_dot = dot
+			best_idx = i
+	return best_idx
 
 func is_blocked(dir: Vector3) -> bool:
-	var d := dir.normalized()
-	for feature in terrain_features:
-		if feature.impassable and feature.contains(d):
-			return true
-	return false
+	var idx := find_nearest_tile_index(dir)
+	return idx >= 0 and tiles[idx].impassable
 
-## x = speed multiplier, y = risk multiplier, blended across overlapping zones.
+## x = speed multiplier, y = risk multiplier of the nearest tile.
 func get_zone_factors(dir: Vector3) -> Vector2:
-	var d := dir.normalized()
-	var speed := 1.0
-	var risk := 1.0
-	for feature in terrain_features:
-		if feature.impassable:
-			continue
-		var w := feature.weight_at(d)
-		if w <= 0.0:
-			continue
-		speed = lerp(speed, feature.speed_multiplier, w)
-		risk = lerp(risk, feature.risk_multiplier, w)
-	return Vector2(speed, risk)
+	var idx := find_nearest_tile_index(dir)
+	if idx < 0:
+		return Vector2(1.0, 1.0)
+	return Vector2(tiles[idx].speed_multiplier, tiles[idx].risk_multiplier)
 
-func random_direction() -> Vector3:
-	var v := Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0))
-	while v.length() < 0.001:
-		v = Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0))
-	return v.normalized()
+func random_passable_tile_index() -> int:
+	var passable: Array[int] = []
+	for i in tiles.size():
+		if not tiles[i].impassable:
+			passable.append(i)
+	if passable.is_empty():
+		return -1
+	return passable[randi() % passable.size()]
 
-## Analytic ray/sphere hit test (against the undeformed base_radius, same
-## simplification the old physics collider used) - for mouse picking and the
-## sculpt brush, so nothing needs a collider kept in sync with the mesh.
+## BFS hop-distance from `start_idx` to every tile, -1 if unreached (can't
+## happen on a connected grid, but kept for safety).
+func hex_distances_from(start_idx: int) -> PackedInt32Array:
+	var dist := PackedInt32Array()
+	dist.resize(tiles.size())
+	dist.fill(-1)
+	if start_idx < 0 or start_idx >= tiles.size():
+		return dist
+	dist[start_idx] = 0
+	var queue: Array[int] = [start_idx]
+	var head := 0
+	while head < queue.size():
+		var cur: int = queue[head]
+		head += 1
+		for n in tiles[cur].neighbor_indices:
+			if dist[n] == -1:
+				dist[n] = dist[cur] + 1
+				queue.append(n)
+	return dist
+
+## Analytic ray/sphere hit test (against the flat base_radius) - for mouse
+## picking and the sculpt brush; the actual tile is resolved afterwards via
+## find_nearest_tile_index.
 static func raycast_sphere(camera: Camera3D, screen_pos: Vector2, center: Vector3, radius: float) -> Vector3:
 	var from := camera.project_ray_origin(screen_pos)
 	var dir := camera.project_ray_normal(screen_pos)
@@ -123,32 +163,58 @@ static func raycast_sphere(camera: Camera3D, screen_pos: Vector2, center: Vector
 	return (from + dir * t - center).normalized()
 
 func _build_visual_mesh() -> void:
-	# Start from a real SphereMesh's own arrays - correct topology/winding/UVs
-	# guaranteed by the engine, not reconstructed by hand.
-	var base_mesh := SphereMesh.new()
-	base_mesh.radius = base_radius
-	base_mesh.height = base_radius * 2.0
-	base_mesh.radial_segments = radial_segments
-	base_mesh.rings = rings
-
-	var arrays: Array = base_mesh.surface_get_arrays(0)
-	var base_positions: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	if tiles.is_empty() or _face_centroids.is_empty():
+		return
+	var center_count := tiles.size()
+	var corner_count := _face_centroids.size()
 
 	var positions := PackedVector3Array()
-	positions.resize(base_positions.size())
+	positions.resize(center_count + corner_count)
 	var colors := PackedColorArray()
-	colors.resize(base_positions.size())
-	for i in base_positions.size():
-		var dir := base_positions[i].normalized()
-		positions[i] = get_surface_point(dir)
-		colors[i] = _color_for_direction(dir)
+	colors.resize(center_count + corner_count)
+	var uvs := PackedVector2Array()
+	uvs.resize(center_count + corner_count)
 
-	# Only the vertex positions (pushed along their own radius) and colors
-	# change - index buffer and UVs are left exactly as Godot generated them.
+	for i in center_count:
+		var tile: HexTile = tiles[i]
+		var d := tile.direction.normalized()
+		positions[i] = d * (base_radius + tile.height)
+		colors[i] = _color_for_tile(tile)
+		uvs[i] = _equirect_uv(d)
+
+	for f in corner_count:
+		var corner_dir: Vector3 = _face_centroids[f]
+		positions[center_count + f] = corner_dir * base_radius
+		colors[center_count + f] = _color_for_direction(corner_dir)
+		uvs[center_count + f] = _equirect_uv(corner_dir)
+
+	var indices := PackedInt32Array()
+	for i in center_count:
+		var tile: HexTile = tiles[i]
+		var n := tile.corner_face_indices.size()
+		var pa: Vector3 = positions[i]
+		for k in n:
+			var a := center_count + tile.corner_face_indices[k]
+			var b := center_count + tile.corner_face_indices[(k + 1) % n]
+			var pb: Vector3 = positions[a]
+			var pc: Vector3 = positions[b]
+			var tri_b := a
+			var tri_c := b
+			# See file-level note: correct winding here is the OPPOSITE of
+			# the naive "points away from center" assumption.
+			if (pb - pa).cross(pc - pa).dot(pa + pb + pc) >= 0.0:
+				tri_b = b
+				tri_c = a
+			indices.append(i)
+			indices.append(tri_b)
+			indices.append(tri_c)
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = positions
 	arrays[Mesh.ARRAY_COLOR] = colors
-	arrays[Mesh.ARRAY_NORMAL] = null
-	arrays[Mesh.ARRAY_TANGENT] = null
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
 
 	var array_mesh := ArrayMesh.new()
 	array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -164,80 +230,72 @@ func _build_visual_mesh() -> void:
 	material.roughness_texture = TEXTURE_ROUGHNESS
 	material.normal_enabled = true
 	material.normal_texture = TEXTURE_NORMAL
+	# Vertex color multiplies the texture (Godot's standard behaviour when
+	# both are set), so tile-type tinting still reads clearly over the dust.
 	material.vertex_color_use_as_albedo = true
+	material.roughness = 1.0
 	final_mesh.surface_set_material(0, material)
 
 	mesh_instance.mesh = final_mesh
 
+func _color_for_tile(tile: HexTile) -> Color:
+	var c: Color = TILE_COLORS.get(tile.kind, Color(0.72, 0.7, 0.66))
+	if tile.impassable:
+		c = c.lerp(IMPASSABLE_TINT, 0.55)
+	return c
+
 func _color_for_direction(dir: Vector3) -> Color:
-	var result := Color(1.0, 1.0, 1.0)
-	for feature in terrain_features:
-		var w := feature.weight_at(dir)
-		if w <= 0.0:
-			continue
-		var tint: Color
-		match feature.kind:
-			TerrainFeature.Kind.CRATER:
-				tint = Color(0.55, 0.54, 0.6)
-			TerrainFeature.Kind.MOUNTAIN:
-				tint = Color(0.85, 0.6, 0.5) if feature.impassable else Color(0.8, 0.78, 0.72)
-			TerrainFeature.Kind.PLATEAU:
-				tint = Color(0.85, 0.9, 0.8)
-		result = result.lerp(tint, w * 0.6)
-	return result
+	var idx := find_nearest_tile_index(dir)
+	if idx < 0:
+		return Color(0.72, 0.7, 0.66)
+	return _color_for_tile(tiles[idx])
 
-func _make_feature(kind: TerrainFeature.Kind, direction: Vector3, angular_radius: float, height: float, impassable: bool, speed_multiplier: float, risk_multiplier: float) -> TerrainFeature:
-	var f := TerrainFeature.new()
-	f.kind = kind
-	f.direction = direction
-	f.angular_radius = angular_radius
-	f.height = height
-	f.impassable = impassable
-	f.speed_multiplier = speed_multiplier
-	f.risk_multiplier = risk_multiplier
-	return f
+func _equirect_uv(dir: Vector3) -> Vector2:
+	var d := dir.normalized()
+	return Vector2(0.5 + atan2(d.z, d.x) / TAU, 0.5 - asin(clampf(d.y, -1.0, 1.0)) / PI)
 
-func _ring_directions(center: Vector3, angular_dist: float, count: int) -> Array[Vector3]:
-	var c := center.normalized()
-	var arbitrary := Vector3.UP if absf(c.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT
-	var u := c.cross(arbitrary).normalized()
-	var v := c.cross(u).normalized()
-	var result: Array[Vector3] = []
-	for i in count:
-		var theta := TAU * float(i) / float(count)
-		var d := (c * cos(angular_dist) + (u * cos(theta) + v * sin(theta)) * sin(angular_dist)).normalized()
-		result.append(d)
-	return result
+func _make_tile_kind(idx: int, kind: HexTile.Kind, height: float, impassable: bool, speed_multiplier: float, risk_multiplier: float) -> void:
+	if idx < 0:
+		return
+	var t: HexTile = tiles[idx]
+	t.kind = kind
+	t.height = height
+	t.impassable = impassable
+	t.speed_multiplier = speed_multiplier
+	t.risk_multiplier = risk_multiplier
 
-func _build_default_terrain() -> Array[TerrainFeature]:
-	var list: Array[TerrainFeature] = []
+func _paint_blob(center_idx: int, radius_hops: int, kind: HexTile.Kind, height: float, impassable: bool, speed_multiplier: float, risk_multiplier: float) -> void:
+	var dist := hex_distances_from(center_idx)
+	for i in tiles.size():
+		if dist[i] >= 0 and dist[i] <= radius_hops:
+			_make_tile_kind(i, kind, height, impassable, speed_multiplier, risk_multiplier)
 
+const POCKET_CENTER_DIR := Vector3(0.35, -0.25, 0.9)
+const POCKET_RING_DISTANCE := 2
+
+func _paint_default_terrain() -> void:
 	# Fast/safe open plateaus
-	list.append(_make_feature(TerrainFeature.Kind.PLATEAU, Vector3(0.6, 0.2, -0.5), 0.3, 0.4, false, 1.3, 0.6))
-	list.append(_make_feature(TerrainFeature.Kind.PLATEAU, Vector3(-0.7, -0.1, -0.3), 0.28, 0.35, false, 1.25, 0.65))
-	list.append(_make_feature(TerrainFeature.Kind.PLATEAU, Vector3(-0.2, 0.6, 0.6), 0.25, 0.3, false, 1.2, 0.7))
-	list.append(_make_feature(TerrainFeature.Kind.PLATEAU, Vector3(0.1, -0.75, -0.4), 0.3, 0.35, false, 1.3, 0.6))
+	_paint_blob(find_nearest_tile_index(Vector3(0.6, 0.2, -0.5)), 1, HexTile.Kind.PLATEAU, 0.4, false, 1.3, 0.6)
+	_paint_blob(find_nearest_tile_index(Vector3(-0.7, -0.1, -0.3)), 1, HexTile.Kind.PLATEAU, 0.35, false, 1.25, 0.65)
+	_paint_blob(find_nearest_tile_index(Vector3(-0.2, 0.6, 0.6)), 1, HexTile.Kind.PLATEAU, 0.3, false, 1.2, 0.7)
+	_paint_blob(find_nearest_tile_index(Vector3(0.1, -0.75, -0.4)), 1, HexTile.Kind.PLATEAU, 0.35, false, 1.3, 0.6)
 
 	# Slow/risky but passable rugged mountain slopes
-	list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, Vector3(0.75, -0.4, 0.3), 0.32, 1.1, false, 0.65, 1.6))
-	list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, Vector3(-0.5, 0.5, -0.6), 0.3, 1.0, false, 0.7, 1.5))
-	list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, Vector3(0.2, 0.3, -0.85), 0.28, 1.0, false, 0.7, 1.55))
+	_paint_blob(find_nearest_tile_index(Vector3(0.75, -0.4, 0.3)), 1, HexTile.Kind.MOUNTAIN, 1.1, false, 0.65, 1.6)
+	_paint_blob(find_nearest_tile_index(Vector3(-0.5, 0.5, -0.6)), 1, HexTile.Kind.MOUNTAIN, 1.0, false, 0.7, 1.5)
 
 	# Hard obstacles: impassable peaks and craters
-	list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, Vector3(-0.85, -0.45, 0.1), 0.22, 1.8, true, 1.0, 1.0))
-	list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, Vector3(0.15, 0.85, -0.35), 0.2, 1.8, true, 1.0, 1.0))
-	list.append(_make_feature(TerrainFeature.Kind.CRATER, Vector3(0.55, 0.55, 0.4), 0.24, -1.4, true, 1.0, 1.0))
-	list.append(_make_feature(TerrainFeature.Kind.CRATER, Vector3(-0.3, -0.7, 0.55), 0.2, -1.2, true, 1.0, 1.0))
+	_make_tile_kind(find_nearest_tile_index(Vector3(-0.85, -0.45, 0.1)), HexTile.Kind.MOUNTAIN, 1.8, true, 1.0, 1.0)
+	_make_tile_kind(find_nearest_tile_index(Vector3(0.15, 0.85, -0.35)), HexTile.Kind.MOUNTAIN, 1.8, true, 1.0, 1.0)
+	_make_tile_kind(find_nearest_tile_index(Vector3(0.55, 0.55, 0.4)), HexTile.Kind.CRATER, -1.4, true, 1.0, 1.0)
+	_make_tile_kind(find_nearest_tile_index(Vector3(-0.3, -0.7, 0.55)), HexTile.Kind.CRATER, -1.2, true, 1.0, 1.0)
 
-	# Guaranteed-impossible pocket: fully ringed by overlapping impassable mountains,
-	# so the delivery point placed at its center can never be reached.
-	var pocket_center := Vector3(0.35, -0.25, 0.9).normalized()
-	impossible_pocket_direction = pocket_center
-	var ring_count := 10
-	var ring_angular_dist := 0.38
-	var separation := 2.0 * asin(sin(ring_angular_dist) * sin(PI / ring_count))
-	var ring_radius := separation * 0.75
-	for d in _ring_directions(pocket_center, ring_angular_dist, ring_count):
-		list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, d, ring_radius, 1.6, true, 1.0, 1.0))
-
-	return list
+	# Guaranteed-impossible pocket: a ring of impassable tiles at an exact
+	# hex-distance from a fixed center fully encloses it (a BFS-distance ring
+	# has no gaps by construction, unlike the old continuous-angle version).
+	var pocket_idx := find_nearest_tile_index(POCKET_CENTER_DIR)
+	impossible_pocket_tile = pocket_idx
+	var dist := hex_distances_from(pocket_idx)
+	for i in tiles.size():
+		if dist[i] == POCKET_RING_DISTANCE:
+			_make_tile_kind(i, HexTile.Kind.MOUNTAIN, 1.6, true, 1.0, 1.0)

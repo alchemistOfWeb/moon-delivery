@@ -14,7 +14,7 @@ const MODEL_POOL := [
 ]
 
 const MAX_BUILDINGS := 8
-const MIN_SEPARATION := 0.3 ## radians, enforced between buildings and vs. base
+const MIN_SEPARATION := 0.55 ## radians, enforced between buildings and vs. base (tiles average ~0.5 rad apart at the default subdivision)
 const SPAWN_INTERVAL_MIN := 20.0
 const SPAWN_INTERVAL_MAX := 45.0
 
@@ -23,10 +23,12 @@ var buildings: Array[OutpostBuilding] = []
 var _container: Node3D
 var _active: bool = false
 var _cooldown: float = 8.0
+var _occupied_tiles: Dictionary = {} # tile index -> true
 
 func initialize(spawn_container: Node3D) -> void:
 	_container = spawn_container
-	_spawn_building(GameState.moon.impossible_pocket_direction)
+	var pocket_idx: int = GameState.moon.impossible_pocket_tile
+	_spawn_building(pocket_idx)
 	_active = true
 
 func _process(delta: float) -> void:
@@ -39,10 +41,11 @@ func _process(delta: float) -> void:
 
 func _try_spawn_random_building() -> void:
 	var moon := GameState.moon
-	for _attempt in 20:
-		var dir := moon.random_direction()
-		if moon.is_blocked(dir):
+	for _attempt in 30:
+		var idx := moon.random_passable_tile_index()
+		if idx < 0 or _occupied_tiles.has(idx):
 			continue
+		var dir: Vector3 = moon.tiles[idx].direction
 		if dir.angle_to(GameState.base_direction) < MIN_SEPARATION:
 			continue
 		var too_close := false
@@ -52,12 +55,14 @@ func _try_spawn_random_building() -> void:
 				break
 		if too_close:
 			continue
-		_spawn_building(dir)
+		_spawn_building(idx)
 		return
 
-func _spawn_building(dir: Vector3) -> void:
+func _spawn_building(tile_idx: int) -> void:
+	var dir: Vector3 = GameState.moon.tiles[tile_idx].direction
 	var building: OutpostBuilding = BUILDING_SCENE.instantiate()
 	_container.add_child(building)
 	building.setup(dir, MODEL_POOL[randi() % MODEL_POOL.size()])
 	buildings.append(building)
+	_occupied_tiles[tile_idx] = true
 	EventBus.building_spawned.emit(building)

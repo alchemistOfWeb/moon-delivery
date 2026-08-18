@@ -20,7 +20,6 @@ const ROVER_TYPE_PATHS := [
 ]
 
 const DRAG_THRESHOLD := 6.0
-const BUILDING_PICK_ANGLE := 0.22
 const ORBIT_SPEED := 0.01
 const ZOOM_STEP_FACTOR := 0.3
 
@@ -48,6 +47,7 @@ var _last_mouse: Vector2 = Vector2.ZERO
 
 func _ready() -> void:
 	GameState.moon = moon
+	GameState.base_direction = moon.tiles[moon.find_nearest_tile_index(Vector3.UP)].direction
 	GameState.item_defs = _load_items(ITEM_RESOURCE_PATHS)
 	GameState.rover_types = _load_rover_types(ROVER_TYPE_PATHS)
 
@@ -188,19 +188,22 @@ func _handle_click(button: int, screen_pos: Vector2) -> void:
 	var hit_dir := Moon.raycast_sphere(camera, screen_pos, moon.global_position, moon.base_radius)
 	if hit_dir == Vector3.ZERO:
 		return
-	var building := _find_building_near(hit_dir)
+	var building := _find_building_on_tile(hit_dir)
 	if building == null:
 		return
 	EventBus.map_point_clicked.emit(building)
 	if selected_rover:
 		selected_rover.dispatch_to(building)
 
-func _find_building_near(dir: Vector3) -> OutpostBuilding:
-	var closest: OutpostBuilding = null
-	var closest_ang := BUILDING_PICK_ANGLE
+## Snaps the click to the tile it landed on, then looks for a building sitting
+## exactly on that tile - exact-match, not a fuzzy angle threshold, so which
+## building you hit never depends on how close to a tile's edge you clicked.
+func _find_building_on_tile(dir: Vector3) -> OutpostBuilding:
+	var idx := moon.find_nearest_tile_index(dir)
+	if idx < 0:
+		return null
+	var tile_dir: Vector3 = moon.tiles[idx].direction
 	for b in building_spawner.buildings:
-		var ang := b.direction.angle_to(dir)
-		if ang < closest_ang:
-			closest_ang = ang
-			closest = b
-	return closest
+		if b.direction.angle_to(tile_dir) < 0.001:
+			return b
+	return null
