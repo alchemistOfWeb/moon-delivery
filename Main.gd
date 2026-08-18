@@ -176,9 +176,8 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
 	if event.position.distance_to(_drag_start) > DRAG_THRESHOLD:
 		_drag_moved = true
 	if _drag_moved:
-		# Positive drag = grab-and-spin feel: the surface under the cursor follows the drag.
-		_yaw += delta.x * ORBIT_SPEED
-		_pitch = clampf(_pitch + delta.y * ORBIT_SPEED, -1.4, 1.4)
+		_yaw -= delta.x * ORBIT_SPEED
+		_pitch = clampf(_pitch - delta.y * ORBIT_SPEED, -1.4, 1.4)
 
 func _handle_click(button: int, screen_pos: Vector2) -> void:
 	if button == MOUSE_BUTTON_RIGHT:

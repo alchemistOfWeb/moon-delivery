@@ -2,9 +2,6 @@
 
 [ext_resource type="Script" uid="uid://lsyrhw0kuiba" path="res://world/Moon.gd" id="1"]
 [ext_resource type="Script" uid="uid://kkb6dw8imybm" path="res://world/TerrainFeature.gd" id="2_7nwau"]
-[ext_resource type="Texture2D" path="res://assets/textures/moon/moon_diffuse_1k.jpg" id="tex_diff"]
-[ext_resource type="Texture2D" path="res://assets/textures/moon/moon_normal_1k.jpg" id="tex_norm"]
-[ext_resource type="Texture2D" path="res://assets/textures/moon/moon_roughness_1k.jpg" id="tex_rough"]
 
 [sub_resource type="Resource" id="Resource_xpc2t"]
 script = ExtResource("2_7nwau")
@@ -354,24 +351,9 @@ height = 0.65
 speed_multiplier = 0.7
 risk_multiplier = 1.5
 
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_moon"]
-albedo_texture = ExtResource("tex_diff")
-roughness_texture = ExtResource("tex_rough")
-normal_enabled = true
-normal_texture = ExtResource("tex_norm")
-
-[sub_resource type="SphereMesh" id="SphereMesh_moon"]
-material = SubResource("StandardMaterial3D_moon")
-radius = 28.0
-height = 56.0
-radial_segments = 64
-rings = 32
-
 [node name="Moon" type="Node3D"]
 script = ExtResource("1")
 terrain_features = Array[ExtResource("2_7nwau")]([SubResource("Resource_xpc2t"), SubResource("Resource_ctmbc"), SubResource("Resource_5ykwa"), SubResource("Resource_iomdx"), SubResource("Resource_rqji4"), SubResource("Resource_eok4v"), SubResource("Resource_7stq3"), SubResource("Resource_dqss3"), SubResource("Resource_2obyy"), SubResource("Resource_bjxkl"), SubResource("Resource_iexf0"), SubResource("Resource_84ype"), SubResource("Resource_c7ow0"), SubResource("Resource_k6qqq"), SubResource("Resource_r1n12"), SubResource("Resource_l88h3"), SubResource("Resource_2mcf5"), SubResource("Resource_hfprg"), SubResource("Resource_nhnsh"), SubResource("Resource_h6kir"), SubResource("Resource_qgxi2"), SubResource("Resource_lgm2f"), SubResource("Resource_q4j0s"), SubResource("Resource_clu11"), SubResource("Resource_wqeqd"), SubResource("Resource_83kvv"), SubResource("Resource_eac74"), SubResource("Resource_wqey8"), SubResource("Resource_qxsn3"), SubResource("Resource_8iicx"), SubResource("Resource_ti5we"), SubResource("Resource_gsktj"), SubResource("Resource_ejvsj"), SubResource("Resource_a3it4"), SubResource("Resource_6ndke"), SubResource("Resource_rn5oq"), SubResource("Resource_s5iua"), SubResource("Resource_rq7he"), SubResource("Resource_svrpn"), SubResource("Resource_eenxl"), SubResource("Resource_2gwdv"), SubResource("Resource_1cri5"), SubResource("Resource_5pxvt"), SubResource("Resource_487rd"), SubResource("Resource_tm1bl"), SubResource("Resource_f56qm")])
 impossible_pocket_direction = Vector3(0.3508783, -0.25062737, 0.90225846)
 
 [node name="MeshVisual" type="MeshInstance3D" parent="."]
-mesh = SubResource("SphereMesh_moon")

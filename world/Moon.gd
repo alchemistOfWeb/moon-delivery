@@ -1,98 +1,71 @@
 @tool
 class_name Moon
 extends Node3D
-## The moon: a plain Godot SphereMesh primitive, sized and textured entirely
-## in Moon.tscn/the Inspector - no script builds or deforms the mesh.
-## terrain_features is a separate, invisible gameplay-only layer (obstacles
-## and speed/risk zones) that get_surface_point/is_blocked/get_zone_factors
-## expose for entity placement, NavGraph, and Rover movement.
+## The moon: a deformed sphere built from an exported list of TerrainFeature
+## relief pieces. get_surface_point/is_blocked/get_zone_factors are the single
+## source of truth used for mesh generation, entity placement, and NavGraph.
+##
+## @tool so the sphere is visible and sculptable in the editor, not just at
+## runtime - see addons/moon_sculpt for the brush that paints terrain_features.
+##
+## Every generated triangle's winding is verified to face outward (see
+## _build_visual_mesh) before normals are computed - an earlier version
+## trusted a textbook icosahedron face list as-is, which produced inward-
+## facing patches (backface culling hid the wrong side, i.e. "see-through").
 
+const TEXTURE_DIFFUSE := preload("res://assets/textures/moon/moon_diffuse_1k.jpg")
+const TEXTURE_NORMAL := preload("res://assets/textures/moon/moon_normal_1k.jpg")
+const TEXTURE_ROUGHNESS := preload("res://assets/textures/moon/moon_roughness_1k.jpg")
+
+@export var base_radius: float = 28.0:
+	set(value):
+		base_radius = value
+		_rebuild_if_ready()
+@export var visual_subdivisions: int = 4:
+	set(value):
+		visual_subdivisions = value
+		_rebuild_if_ready()
 @export var terrain_features: Array[TerrainFeature] = []:
 	set(value):
 		terrain_features = value
 		_connect_feature_signals()
-		_refresh_zone_gizmos()
+		_rebuild_if_ready()
 
-## Direction of the always-unreachable pocket (gameplay-only, invisible).
+## Direction of the always-unreachable pocket. Exported so it survives saving
+## the scene once sculpted terrain replaces the generated default - the
 ## BuildingSpawner places the guaranteed-impossible order here.
 @export var impossible_pocket_direction: Vector3 = Vector3.ZERO
 
 @onready var mesh_instance: MeshInstance3D = $MeshVisual
 
-## The sphere's size comes from whatever SphereMesh you set on MeshVisual in
-## the Inspector - this only reads it, never sets it.
-var base_radius: float:
-	get:
-		var mv := mesh_instance if mesh_instance else (get_node_or_null("MeshVisual") as MeshInstance3D)
-		if mv and mv.mesh is SphereMesh:
-			return (mv.mesh as SphereMesh).radius
-		return 28.0
-
-const ZONE_GIZMO_COLORS := {
-	TerrainFeature.Kind.PLATEAU: Color(0.3, 0.9, 0.4, 0.35),
-	TerrainFeature.Kind.MOUNTAIN: Color(0.9, 0.6, 0.2, 0.35),
-	TerrainFeature.Kind.CRATER: Color(0.35, 0.45, 0.95, 0.35),
-}
-const ZONE_GIZMO_IMPASSABLE_COLOR := Color(0.95, 0.15, 0.15, 0.45)
-
-var _gizmo_root: Node3D
-
 func _ready() -> void:
 	if terrain_features.is_empty():
 		terrain_features = _build_default_terrain()
 	_connect_feature_signals()
-	if mesh_instance and mesh_instance.mesh and not mesh_instance.mesh.changed.is_connected(_refresh_zone_gizmos):
-		mesh_instance.mesh.changed.connect(_refresh_zone_gizmos)
-	_refresh_zone_gizmos()
+	rebuild()
+
+## Public so the sculpt brush (and hand-edits picked up via the setters above)
+## can force a fresh mesh after changing terrain_features.
+func rebuild() -> void:
+	if not is_inside_tree():
+		return
+	_build_visual_mesh()
+
+func _rebuild_if_ready() -> void:
+	if is_inside_tree():
+		rebuild()
 
 func _connect_feature_signals() -> void:
 	for feature in terrain_features:
-		if feature and not feature.changed.is_connected(_refresh_zone_gizmos):
-			feature.changed.connect(_refresh_zone_gizmos)
-
-## Editor-only translucent discs showing where each invisible TerrainFeature
-## zone sits, so hand-editing or brush-sculpting them has visual feedback.
-## Built with no `owner`, so they never get written into the saved scene and
-## never appear during actual gameplay.
-func _refresh_zone_gizmos() -> void:
-	if not Engine.is_editor_hint() or not is_inside_tree():
-		return
-	if _gizmo_root and is_instance_valid(_gizmo_root):
-		_gizmo_root.queue_free()
-	_gizmo_root = Node3D.new()
-	_gizmo_root.name = "_ZoneGizmos"
-	add_child(_gizmo_root)
-	for feature in terrain_features:
-		if feature:
-			_gizmo_root.add_child(_make_zone_marker(feature))
-
-func _make_zone_marker(feature: TerrainFeature) -> MeshInstance3D:
-	var marker := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	var disc_radius: float = maxf(feature.angular_radius * base_radius, 0.05)
-	mesh.top_radius = disc_radius
-	mesh.bottom_radius = disc_radius
-	mesh.height = maxf(base_radius * 0.008, 0.01)
-	mesh.radial_segments = 24
-
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.albedo_color = ZONE_GIZMO_IMPASSABLE_COLOR if feature.impassable else ZONE_GIZMO_COLORS.get(feature.kind, Color(1, 1, 1, 0.3))
-	mesh.material = mat
-	marker.mesh = mesh
-
-	var normal := feature.direction.normalized()
-	var arbitrary := Vector3.RIGHT if absf(normal.dot(Vector3.RIGHT)) < 0.9 else Vector3.FORWARD
-	var tangent := normal.cross(arbitrary).normalized()
-	var basis := Basis.looking_at(tangent, normal)
-	var pos := normal * (base_radius * 1.01) # just above the surface, avoids z-fighting
-	marker.transform = Transform3D(basis, pos)
-	return marker
+		if feature and not feature.changed.is_connected(rebuild):
+			feature.changed.connect(rebuild)
 
 func get_surface_point(dir: Vector3) -> Vector3:
-	return dir.normalized() * base_radius
+	var d := dir.normalized()
+	var elevation := base_radius
+	for feature in terrain_features:
+		elevation += feature.displacement_at(d)
+	return d * elevation
 
 func is_blocked(dir: Vector3) -> bool:
 	var d := dir.normalized()
@@ -122,9 +95,9 @@ func random_direction() -> Vector3:
 		v = Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0))
 	return v.normalized()
 
-## Analytic ray/sphere hit test against this moon - used for mouse picking
-## instead of a physics collider, so nothing needs to keep a separate
-## CollisionShape3D in sync with the SphereMesh's radius.
+## Analytic ray/sphere hit test (against the undeformed base_radius, same
+## simplification the old physics collider used) - for mouse picking and the
+## sculpt brush, so nothing needs a collider kept in sync with the mesh.
 static func raycast_sphere(camera: Camera3D, screen_pos: Vector2, center: Vector3, radius: float) -> Vector3:
 	var from := camera.project_ray_origin(screen_pos)
 	var dir := camera.project_ray_normal(screen_pos)
@@ -142,11 +115,93 @@ static func raycast_sphere(camera: Camera3D, screen_pos: Vector2, center: Vector
 		return Vector3.ZERO
 	return (from + dir * t - center).normalized()
 
-func _make_feature(kind: TerrainFeature.Kind, direction: Vector3, angular_radius: float, impassable: bool, speed_multiplier: float, risk_multiplier: float) -> TerrainFeature:
+func _build_visual_mesh() -> void:
+	var topo := IcosphereBuilder.build(visual_subdivisions)
+	var verts: Array = topo["vertices"]
+	var faces: Array = topo["faces"]
+
+	var positions := PackedVector3Array()
+	positions.resize(verts.size())
+	var colors := PackedColorArray()
+	colors.resize(verts.size())
+	var uvs := PackedVector2Array()
+	uvs.resize(verts.size())
+	for i in verts.size():
+		var d: Vector3 = verts[i]
+		positions[i] = get_surface_point(d)
+		colors[i] = _color_for_direction(d)
+		uvs[i] = Vector2(0.5 + atan2(d.z, d.x) / TAU, 0.5 - asin(clampf(d.y, -1.0, 1.0)) / PI)
+
+	var indices := PackedInt32Array()
+	indices.resize(faces.size() * 3)
+	for i in faces.size():
+		var f: Vector3i = faces[i]
+		var a := f.x
+		var b := f.y
+		var c := f.z
+		# Force outward winding regardless of the source face list's convention:
+		# a triangle is correctly wound (for both culling and normals) when
+		# (pb-pa) x (pc-pa) points away from the sphere center.
+		var pa: Vector3 = positions[a]
+		var pb: Vector3 = positions[b]
+		var pc: Vector3 = positions[c]
+		if (pb - pa).cross(pc - pa).dot(pa + pb + pc) < 0.0:
+			var tmp := b
+			b = c
+			c = tmp
+		indices[i * 3] = a
+		indices[i * 3 + 1] = b
+		indices[i * 3 + 2] = c
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = positions
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+
+	var array_mesh := ArrayMesh.new()
+	array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+	var st := SurfaceTool.new()
+	st.create_from(array_mesh, 0)
+	st.generate_normals()
+	st.generate_tangents()
+	var final_mesh := st.commit()
+
+	var material := StandardMaterial3D.new()
+	material.albedo_texture = TEXTURE_DIFFUSE
+	material.roughness_texture = TEXTURE_ROUGHNESS
+	material.normal_enabled = true
+	material.normal_texture = TEXTURE_NORMAL
+	material.vertex_color_use_as_albedo = true
+	final_mesh.surface_set_material(0, material)
+
+	mesh_instance.mesh = final_mesh
+
+func _color_for_direction(dir: Vector3) -> Color:
+	var result := Color(1.0, 1.0, 1.0)
+	for feature in terrain_features:
+		var w := feature.weight_at(dir)
+		if w <= 0.0:
+			continue
+		var tint: Color
+		match feature.kind:
+			TerrainFeature.Kind.CRATER:
+				tint = Color(0.55, 0.54, 0.6)
+			TerrainFeature.Kind.MOUNTAIN:
+				tint = Color(0.85, 0.6, 0.5) if feature.impassable else Color(0.8, 0.78, 0.72)
+			TerrainFeature.Kind.PLATEAU:
+				tint = Color(0.85, 0.9, 0.8)
+		result = result.lerp(tint, w * 0.6)
+	return result
+
+func _make_feature(kind: TerrainFeature.Kind, direction: Vector3, angular_radius: float, height: float, impassable: bool, speed_multiplier: float, risk_multiplier: float) -> TerrainFeature:
 	var f := TerrainFeature.new()
 	f.kind = kind
 	f.direction = direction
 	f.angular_radius = angular_radius
+	f.height = height
 	f.impassable = impassable
 	f.speed_multiplier = speed_multiplier
 	f.risk_multiplier = risk_multiplier
@@ -168,21 +223,21 @@ func _build_default_terrain() -> Array[TerrainFeature]:
 	var list: Array[TerrainFeature] = []
 
 	# Fast/safe open plateaus
-	list.append(_make_feature(TerrainFeature.Kind.PLATEAU, Vector3(0.6, 0.2, -0.5), 0.3, false, 1.3, 0.6))
-	list.append(_make_feature(TerrainFeature.Kind.PLATEAU, Vector3(-0.7, -0.1, -0.3), 0.28, false, 1.25, 0.65))
-	list.append(_make_feature(TerrainFeature.Kind.PLATEAU, Vector3(-0.2, 0.6, 0.6), 0.25, false, 1.2, 0.7))
-	list.append(_make_feature(TerrainFeature.Kind.PLATEAU, Vector3(0.1, -0.75, -0.4), 0.3, false, 1.3, 0.6))
+	list.append(_make_feature(TerrainFeature.Kind.PLATEAU, Vector3(0.6, 0.2, -0.5), 0.3, 0.4, false, 1.3, 0.6))
+	list.append(_make_feature(TerrainFeature.Kind.PLATEAU, Vector3(-0.7, -0.1, -0.3), 0.28, 0.35, false, 1.25, 0.65))
+	list.append(_make_feature(TerrainFeature.Kind.PLATEAU, Vector3(-0.2, 0.6, 0.6), 0.25, 0.3, false, 1.2, 0.7))
+	list.append(_make_feature(TerrainFeature.Kind.PLATEAU, Vector3(0.1, -0.75, -0.4), 0.3, 0.35, false, 1.3, 0.6))
 
 	# Slow/risky but passable rugged mountain slopes
-	list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, Vector3(0.75, -0.4, 0.3), 0.32, false, 0.65, 1.6))
-	list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, Vector3(-0.5, 0.5, -0.6), 0.3, false, 0.7, 1.5))
-	list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, Vector3(0.2, 0.3, -0.85), 0.28, false, 0.7, 1.55))
+	list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, Vector3(0.75, -0.4, 0.3), 0.32, 1.1, false, 0.65, 1.6))
+	list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, Vector3(-0.5, 0.5, -0.6), 0.3, 1.0, false, 0.7, 1.5))
+	list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, Vector3(0.2, 0.3, -0.85), 0.28, 1.0, false, 0.7, 1.55))
 
 	# Hard obstacles: impassable peaks and craters
-	list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, Vector3(-0.85, -0.45, 0.1), 0.22, true, 1.0, 1.0))
-	list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, Vector3(0.15, 0.85, -0.35), 0.2, true, 1.0, 1.0))
-	list.append(_make_feature(TerrainFeature.Kind.CRATER, Vector3(0.55, 0.55, 0.4), 0.24, true, 1.0, 1.0))
-	list.append(_make_feature(TerrainFeature.Kind.CRATER, Vector3(-0.3, -0.7, 0.55), 0.2, true, 1.0, 1.0))
+	list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, Vector3(-0.85, -0.45, 0.1), 0.22, 1.8, true, 1.0, 1.0))
+	list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, Vector3(0.15, 0.85, -0.35), 0.2, 1.8, true, 1.0, 1.0))
+	list.append(_make_feature(TerrainFeature.Kind.CRATER, Vector3(0.55, 0.55, 0.4), 0.24, -1.4, true, 1.0, 1.0))
+	list.append(_make_feature(TerrainFeature.Kind.CRATER, Vector3(-0.3, -0.7, 0.55), 0.2, -1.2, true, 1.0, 1.0))
 
 	# Guaranteed-impossible pocket: fully ringed by overlapping impassable mountains,
 	# so the delivery point placed at its center can never be reached.
@@ -193,6 +248,6 @@ func _build_default_terrain() -> Array[TerrainFeature]:
 	var separation := 2.0 * asin(sin(ring_angular_dist) * sin(PI / ring_count))
 	var ring_radius := separation * 0.75
 	for d in _ring_directions(pocket_center, ring_angular_dist, ring_count):
-		list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, d, ring_radius, true, 1.0, 1.0))
+		list.append(_make_feature(TerrainFeature.Kind.MOUNTAIN, d, ring_radius, 1.6, true, 1.0, 1.0))
 
 	return list
