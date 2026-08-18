@@ -49,26 +49,37 @@ var _risk_value_label: Label
 var _current_moon: Moon
 var _sculpting: bool = false
 var _last_stamp_time: int = 0
+var _brush_preview: MeshInstance3D
 
 func _enter_tree() -> void:
 	_settings_popup = _build_settings_popup()
 	EditorInterface.get_base_control().add_child(_settings_popup)
 	_toolbar = _build_toolbar()
 	add_control_to_container(EditorPlugin.CONTAINER_SPATIAL_EDITOR_MENU, _toolbar)
+	_brush_preview = _build_brush_preview()
 
 func _exit_tree() -> void:
 	remove_control_from_container(EditorPlugin.CONTAINER_SPATIAL_EDITOR_MENU, _toolbar)
 	_toolbar.queue_free()
 	_settings_popup.queue_free()
+	_brush_preview.queue_free()
 
 func _handles(object: Object) -> bool:
 	return object is Moon
 
 func _edit(object: Object) -> void:
 	_current_moon = object as Moon
+	if _current_moon:
+		if _brush_preview.get_parent() != _current_moon:
+			if _brush_preview.get_parent():
+				_brush_preview.get_parent().remove_child(_brush_preview)
+			_current_moon.add_child(_brush_preview)
+	else:
+		_brush_preview.visible = false
 
 func _forward_3d_gui_input(viewport_camera: Camera3D, event: InputEvent) -> int:
 	if _current_moon == null or not _active_toggle.button_pressed:
+		_brush_preview.visible = false
 		return EditorPlugin.AFTER_GUI_INPUT_PASS
 
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -80,13 +91,51 @@ func _forward_3d_gui_input(viewport_camera: Camera3D, event: InputEvent) -> int:
 			_sculpting = false
 		return EditorPlugin.AFTER_GUI_INPUT_STOP
 
-	if event is InputEventMouseMotion and _sculpting:
-		var now := Time.get_ticks_msec()
-		if now - _last_stamp_time >= STAMP_INTERVAL_MSEC:
-			_try_stamp(viewport_camera, event.position)
-		return EditorPlugin.AFTER_GUI_INPUT_STOP
+	if event is InputEventMouseMotion:
+		_update_brush_preview(viewport_camera, event.position)
+		if _sculpting:
+			var now := Time.get_ticks_msec()
+			if now - _last_stamp_time >= STAMP_INTERVAL_MSEC:
+				_try_stamp(viewport_camera, event.position)
+			return EditorPlugin.AFTER_GUI_INPUT_STOP
 
 	return EditorPlugin.AFTER_GUI_INPUT_PASS
+
+func _update_brush_preview(viewport_camera: Camera3D, screen_pos: Vector2) -> void:
+	var dir := Moon.raycast_sphere(viewport_camera, screen_pos, _current_moon.global_position, _current_moon.base_radius)
+	if dir == Vector3.ZERO:
+		_brush_preview.visible = false
+		return
+	_refresh_brush_preview_mesh()
+	var normal := dir
+	var arbitrary := Vector3.RIGHT if absf(normal.dot(Vector3.RIGHT)) < 0.9 else Vector3.FORWARD
+	var tangent := normal.cross(arbitrary).normalized()
+	var basis := Basis.looking_at(tangent, normal)
+	# Sit slightly above the surface so the ring doesn't z-fight with the terrain.
+	var pos := _current_moon.get_surface_point(dir) + normal * (_current_moon.base_radius * 0.004)
+	_brush_preview.global_transform = Transform3D(basis, pos)
+	_brush_preview.visible = true
+
+func _refresh_brush_preview_mesh() -> void:
+	var torus := TorusMesh.new()
+	var outer: float = maxf(_radius_slider.value * _current_moon.base_radius, 0.05)
+	torus.outer_radius = outer
+	torus.inner_radius = outer * 0.92
+	torus.rings = 6
+	torus.ring_segments = 32
+	_brush_preview.mesh = torus
+
+func _build_brush_preview() -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = "_MoonSculptBrushPreview"
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 0.95, 0.2, 0.9)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.visible = false
+	return mi
 
 func _try_stamp(viewport_camera: Camera3D, screen_pos: Vector2) -> void:
 	var dir := Moon.raycast_sphere(viewport_camera, screen_pos, _current_moon.global_position, _current_moon.base_radius)
@@ -143,6 +192,7 @@ func _build_toolbar() -> HBoxContainer:
 	_active_toggle.text = "Скульптинг"
 	_active_toggle.tooltip_text = "Пока включено: ЛКМ + перетаскивание в 3D-виде лепит рельеф Moon. Для орбиты камеры используйте среднюю кнопку мыши."
 	_active_toggle.toggle_mode = true
+	_active_toggle.toggled.connect(func(pressed): if not pressed: _brush_preview.visible = false)
 	box.add_child(_active_toggle)
 
 	_settings_button = Button.new()
