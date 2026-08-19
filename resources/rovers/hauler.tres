@@ -1,14 +1,16 @@
-[gd_resource type="Resource" script_class="RoverData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="RoverData" load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://entities/RoverData.gd" id="1"]
+[ext_resource type="PackedScene" path="res://assets/kenney_space_kit/Models/GLTF format/rover.glb" id="2"]
 
 [resource]
 script = ExtResource("1")
 id = &"hauler"
-display_name = "Грузовик"
-base_speed = 8.0
-battery_drain_rate = 1.8
-cargo_capacity = 90.0
+name_key = &"rover_hauler"
+model_scene = ExtResource("2")
+speed = 4
+cargo_capacity = 90
+discharge_rate = 1.8
 purchase_cost = 500.0
-model_scale = 1.0
+model_scale = 2.8
 tint = Color(0.95, 0.75, 0.25, 1)

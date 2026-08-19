@@ -1,6 +1,24 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://ui/RoverBar.gd" id="1"]
+
+[sub_resource type="Gradient" id="Gradient_bar"]
+offsets = PackedFloat32Array(0, 1)
+colors = PackedColorArray(0.08, 0.18, 0.34, 0.55, 0.22, 0.45, 0.72, 0.65)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_bar"]
+gradient = SubResource("Gradient_bar")
+width = 8
+height = 64
+fill_from = Vector2(0, 0)
+fill_to = Vector2(0, 1)
+
+[sub_resource type="StyleBoxTexture" id="StyleBoxTexture_bar"]
+texture = SubResource("GradientTexture2D_bar")
+content_margin_left = 20.0
+content_margin_top = 12.0
+content_margin_right = 20.0
+content_margin_bottom = 10.0
 
 [node name="RoverBar" type="CanvasLayer"]
 script = ExtResource("1")
@@ -10,7 +28,8 @@ anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_top = -190.0
+offset_top = -185.0
+theme_override_styles/panel = SubResource("StyleBoxTexture_bar")
 
 [node name="HBox" type="HBoxContainer" parent="Panel"]
 layout_mode = 2
@@ -20,6 +39,7 @@ alignment = 1
 layout_mode = 2
 
 [node name="AddButton" type="Button" parent="Panel/HBox"]
-custom_minimum_size = Vector2(120, 170)
+custom_minimum_size = Vector2(120, 165)
 layout_mode = 2
+theme_override_font_sizes/font_size = 34
 text = "+"

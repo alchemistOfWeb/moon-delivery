@@ -1,278 +1,264 @@
 @tool
 extends EditorPlugin
-## Brush for painting the Moon's discrete hex tile grid directly in the 3D
-## viewport. Paints real HexTile data (kind/height/impassable/speed/risk) on
-## the tile under the cursor, plus its neighbors out to "Brush size" hex-hops
-## - Moon.gd's `tiles` setter rebuilds the actual mesh, so the bump is
-## visible immediately as you drag.
+## Tile-edit tool for the Moon's hex grid, in the 3D viewport. Works no
+## matter which node under a planet scene is selected (Moon itself, or any
+## of its children like MeshVisual) - selecting a child is a very natural
+## thing to do by accident, so _handles()/_edit() walk up to the nearest
+## Moon ancestor instead of requiring the exact root node.
 ##
-## The 3D viewport toolbar row only ever holds two small buttons; all the
-## sliders live in a PopupPanel instead (see moon_sculpt_plugin.gd history -
-## an inline toolbar wide enough to hold them forced the Inspector dock off
-## to the side).
+## With "Гексы" active, clicking a hex opens a small popup with that tile's
+## passability/risk sliders (edits go through the undo/redo history) plus an
+## "Add settlement" button for the same tile. "Риск" toggles the same
+## risk-bucket tile coloring the game uses when a rover is selected, so
+## danger zones are visible while editing, not just at runtime.
+##
+## Deliberately does NOT use EditorInterface.edit_resource() to show the
+## tile - that hands the editor's "currently edited object" to the HexTile
+## resource, which knocks the Moon node out of this plugin's _handles()/
+## _edit() binding and silently breaks every click after the first. A
+## self-contained popup keeps Moon as the edited object the whole time, so
+## clicking never stops working.
 
-const STRENGTH_MIN := 0.05
-const STRENGTH_MAX := 3.0
-const SLIDER_MIN := 0.1
-const SLIDER_MAX := 3.0
-const STAMP_INTERVAL_MSEC := 90
-const BRUSH_SIZE_MAX := 4
-
-const KIND_PRESETS := {
-	HexTile.Kind.MOUNTAIN: {"raise": true, "impassable": false, "strength": 1.0, "speed": 0.7, "risk": 1.5},
-	HexTile.Kind.CRATER: {"raise": false, "impassable": true, "strength": 1.2, "speed": 1.0, "risk": 1.0},
-	HexTile.Kind.PLATEAU: {"raise": true, "impassable": false, "strength": 0.35, "speed": 1.25, "risk": 0.65},
-	HexTile.Kind.PLAIN: {"raise": true, "impassable": false, "strength": 0.0, "speed": 1.0, "risk": 1.0},
-}
+const SETTLEMENT_SCENE_PATH := "res://entities/Settlement.tscn"
+const HOVER_COLOR := Color(0.65, 0.65, 0.65, 0.45)
 
 var _toolbar: HBoxContainer
-var _active_toggle: Button
+var _edit_toggle: Button
+var _risk_toggle: Button
 var _settings_button: Button
 var _settings_popup: PopupPanel
 
-var _kind_option: OptionButton
-var _raise_button: Button
-var _lower_button: Button
-var _mode_group: ButtonGroup
-var _impassable_toggle: Button
-var _brush_size_slider: HSlider
-var _brush_size_value_label: Label
-var _strength_slider: HSlider
-var _strength_value_label: Label
-var _speed_slider: HSlider
-var _speed_value_label: Label
+var _tile_label: Label
+var _passability_slider: HSlider
+var _passability_value_label: Label
 var _risk_slider: HSlider
 var _risk_value_label: Label
+var _add_settlement_button: Button
 
 var _current_moon: Moon
-var _sculpting: bool = false
-var _last_stamp_time: int = 0
-var _preview_root: Node3D
+var _selected_tile_index: int = -1
+var _updating_sliders: bool = false
 
 func _enter_tree() -> void:
 	_settings_popup = _build_settings_popup()
 	EditorInterface.get_base_control().add_child(_settings_popup)
 	_toolbar = _build_toolbar()
 	add_control_to_container(EditorPlugin.CONTAINER_SPATIAL_EDITOR_MENU, _toolbar)
-	_preview_root = Node3D.new()
-	_preview_root.name = "_MoonSculptBrushPreview"
 
 func _exit_tree() -> void:
 	remove_control_from_container(EditorPlugin.CONTAINER_SPATIAL_EDITOR_MENU, _toolbar)
 	_toolbar.queue_free()
 	_settings_popup.queue_free()
-	_preview_root.queue_free()
 
 func _handles(object: Object) -> bool:
-	return object is Moon
+	return _find_moon(object) != null
 
 func _edit(object: Object) -> void:
-	_current_moon = object as Moon
-	if _current_moon:
-		if _preview_root.get_parent() != _current_moon:
-			if _preview_root.get_parent():
-				_preview_root.get_parent().remove_child(_preview_root)
-			_current_moon.add_child(_preview_root)
-	else:
-		_clear_preview()
+	var new_moon := _find_moon(object)
+	if new_moon != _current_moon and is_instance_valid(_current_moon):
+		_current_moon.set_risk_highlight(false)
+		_current_moon.clear_hover_tile()
+	_current_moon = new_moon
+	_selected_tile_index = -1
+	_settings_popup.hide()
+	_risk_toggle.button_pressed = false
+
+static func _find_moon(object: Object) -> Moon:
+	if object is Moon:
+		return object
+	if object is Node:
+		var parent: Node = (object as Node).get_parent()
+		while parent:
+			if parent is Moon:
+				return parent
+			parent = parent.get_parent()
+	return null
 
 func _forward_3d_gui_input(viewport_camera: Camera3D, event: InputEvent) -> int:
-	if _current_moon == null or not _active_toggle.button_pressed:
-		_clear_preview()
+	if _current_moon == null or not _edit_toggle.button_pressed:
+		if is_instance_valid(_current_moon):
+			_current_moon.clear_hover_tile()
 		return EditorPlugin.AFTER_GUI_INPUT_PASS
 
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		if event.pressed:
-			_sculpting = true
-			_last_stamp_time = 0
-			_try_paint(viewport_camera, event.position)
-		else:
-			_sculpting = false
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		_try_select(viewport_camera, event.position)
 		return EditorPlugin.AFTER_GUI_INPUT_STOP
 
 	if event is InputEventMouseMotion:
-		_update_preview(viewport_camera, event.position)
-		if _sculpting:
-			var now := Time.get_ticks_msec()
-			if now - _last_stamp_time >= STAMP_INTERVAL_MSEC:
-				_try_paint(viewport_camera, event.position)
-			return EditorPlugin.AFTER_GUI_INPUT_STOP
+		_update_hover_preview(viewport_camera, event.position)
+		return EditorPlugin.AFTER_GUI_INPUT_PASS
 
 	return EditorPlugin.AFTER_GUI_INPUT_PASS
 
-func _affected_tiles(center_idx: int) -> Array[int]:
-	var brush_size := int(_brush_size_slider.value)
-	var dist := _current_moon.hex_distances_from(center_idx)
-	var affected: Array[int] = []
-	for i in _current_moon.tiles.size():
-		if dist[i] >= 0 and dist[i] <= brush_size:
-			affected.append(i)
-	return affected
-
-func _try_paint(viewport_camera: Camera3D, screen_pos: Vector2) -> void:
+func _try_select(viewport_camera: Camera3D, screen_pos: Vector2) -> void:
 	var dir := Moon.raycast_sphere(viewport_camera, screen_pos, _current_moon.global_position, _current_moon.base_radius)
 	if dir == Vector3.ZERO:
 		return
-	var center_idx := _current_moon.find_nearest_tile_index(dir)
-	if center_idx < 0:
+	var idx := _current_moon.find_nearest_tile_index(dir)
+	if idx < 0:
 		return
-	_last_stamp_time = Time.get_ticks_msec()
+	_selected_tile_index = idx
+	_sync_sliders_from_tile()
+	_refresh_add_settlement_button()
+	_show_settings_popup()
 
-	var kind: HexTile.Kind = _kind_option.get_selected_id() as HexTile.Kind
-	var sign := 1.0 if _raise_button.button_pressed else -1.0
-	var height := sign * _strength_slider.value
-	var impassable: bool = _impassable_toggle.button_pressed
-	var speed: float = _speed_slider.value
-	var risk: float = _risk_slider.value
+## A tile already carrying a Settlement (or the Base) can't get a second one.
+func _tile_is_occupied(tile_idx: int) -> bool:
+	for child in _current_moon.get_children():
+		if child is Settlement or child is Base:
+			var occupant_dir: Vector3 = child.direction
+			if _current_moon.find_nearest_tile_index(occupant_dir) == tile_idx:
+				return true
+	return false
 
-	var old_tiles: Array[HexTile] = _current_moon.tiles
-	var new_tiles: Array[HexTile] = old_tiles.duplicate()
-	for idx in _affected_tiles(center_idx):
-		var src: HexTile = old_tiles[idx]
-		var copy := HexTile.new()
-		copy.direction = src.direction
-		copy.neighbor_indices = src.neighbor_indices
-		copy.corner_face_indices = src.corner_face_indices
-		copy.kind = kind
-		copy.height = height
-		copy.impassable = impassable
-		copy.speed_multiplier = speed
-		copy.risk_multiplier = risk
-		new_tiles[idx] = copy
+func _refresh_add_settlement_button() -> void:
+	if _selected_tile_index < 0:
+		_add_settlement_button.disabled = true
+		_add_settlement_button.text = "Добавить поселение"
+		return
+	if _tile_is_occupied(_selected_tile_index):
+		_add_settlement_button.disabled = true
+		_add_settlement_button.text = "На гексе уже есть постройка"
+	else:
+		_add_settlement_button.disabled = false
+		_add_settlement_button.text = "Добавить поселение"
 
+func _sync_sliders_from_tile() -> void:
+	if _selected_tile_index < 0:
+		return
+	var tile: HexTile = _current_moon.tiles[_selected_tile_index]
+	_updating_sliders = true
+	_tile_label.text = "Гекс #%d" % _selected_tile_index
+	_passability_slider.value = tile.passability
+	_passability_value_label.text = "%.0f%%" % tile.passability
+	_risk_slider.value = tile.risk
+	_risk_value_label.text = "%.0f%%" % tile.risk
+	_updating_sliders = false
+
+func _show_settings_popup() -> void:
+	var btn_rect := _settings_button.get_global_rect()
+	var popup_pos := Vector2i(btn_rect.position.x, btn_rect.end.y)
+	_settings_popup.popup(Rect2i(popup_pos, Vector2i.ZERO))
+
+func _on_passability_changed(value: float) -> void:
+	_passability_value_label.text = "%.0f%%" % value
+	if _updating_sliders or _selected_tile_index < 0:
+		return
+	_set_tile_property("passability", value)
+
+func _on_risk_changed(value: float) -> void:
+	_risk_value_label.text = "%.0f%%" % value
+	if _updating_sliders or _selected_tile_index < 0:
+		return
+	_set_tile_property("risk", value)
+
+## Consecutive edits to the same property while dragging a slider merge into
+## one undo step (UndoRedo.MERGE_ENDS), matching how Godot's own inspector
+## sliders behave.
+func _set_tile_property(property: StringName, value: float) -> void:
+	var tile: HexTile = _current_moon.tiles[_selected_tile_index]
+	var old_value: float = tile.get(property)
 	var undo_redo := get_undo_redo()
-	undo_redo.create_action("Sculpt moon terrain", UndoRedo.MERGE_DISABLE, _current_moon)
-	undo_redo.add_do_property(_current_moon, "tiles", new_tiles)
-	undo_redo.add_undo_property(_current_moon, "tiles", old_tiles)
+	undo_redo.create_action("Edit tile %s" % property, UndoRedo.MERGE_ENDS)
+	undo_redo.add_do_property(tile, property, value)
+	undo_redo.add_undo_property(tile, property, old_value)
+	undo_redo.add_do_method(_current_moon, "rebuild")
+	undo_redo.add_undo_method(_current_moon, "rebuild")
 	undo_redo.commit_action()
 
-func _on_kind_selected(_index: int) -> void:
-	var kind: HexTile.Kind = _kind_option.get_selected_id() as HexTile.Kind
-	var preset: Dictionary = KIND_PRESETS.get(kind, {})
-	if preset.is_empty():
+func _on_add_settlement_pressed() -> void:
+	if _current_moon == null or _selected_tile_index < 0:
 		return
-	_raise_button.button_pressed = preset["raise"]
-	_lower_button.button_pressed = not preset["raise"]
-	_impassable_toggle.button_pressed = preset["impassable"]
-	_strength_slider.value = preset["strength"]
-	_speed_slider.value = preset["speed"]
-	_risk_slider.value = preset["risk"]
+	if _tile_is_occupied(_selected_tile_index): # defensive re-check, not just the button's disabled state
+		_refresh_add_settlement_button()
+		return
+	var tile: HexTile = _current_moon.tiles[_selected_tile_index]
+	var settlement_scene: PackedScene = load(SETTLEMENT_SCENE_PATH)
+	var settlement: Settlement = settlement_scene.instantiate()
+	settlement.direction = tile.direction
+	settlement.name = "Settlement%d" % _selected_tile_index
 
-func _clear_preview() -> void:
-	for child in _preview_root.get_children():
-		child.queue_free()
+	var scene_root := EditorInterface.get_edited_scene_root()
+	var undo_redo := get_undo_redo()
+	undo_redo.create_action("Add settlement")
+	undo_redo.add_do_method(_current_moon, "add_child", settlement)
+	undo_redo.add_do_method(settlement, "set_owner", scene_root)
+	undo_redo.add_do_reference(settlement)
+	undo_redo.add_undo_method(_current_moon, "remove_child", settlement)
+	undo_redo.commit_action()
+	_refresh_add_settlement_button()
 
-func _update_preview(viewport_camera: Camera3D, screen_pos: Vector2) -> void:
+func _on_risk_toggle(pressed: bool) -> void:
+	if is_instance_valid(_current_moon):
+		_current_moon.set_risk_highlight(pressed)
+
+func _update_hover_preview(viewport_camera: Camera3D, screen_pos: Vector2) -> void:
 	var dir := Moon.raycast_sphere(viewport_camera, screen_pos, _current_moon.global_position, _current_moon.base_radius)
 	if dir == Vector3.ZERO:
-		_clear_preview()
+		_current_moon.clear_hover_tile()
 		return
-	var center_idx := _current_moon.find_nearest_tile_index(dir)
-	if center_idx < 0:
-		_clear_preview()
+	var idx := _current_moon.find_nearest_tile_index(dir)
+	if idx < 0:
+		_current_moon.clear_hover_tile()
 		return
-
-	var affected := _affected_tiles(center_idx)
-	_clear_preview()
-	for idx in affected:
-		_preview_root.add_child(_make_marker(_current_moon.tiles[idx].direction))
-
-func _make_marker(dir: Vector3) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var mesh := SphereMesh.new()
-	var r: float = _current_moon.base_radius * 0.09
-	mesh.radius = r
-	mesh.height = r * 2.0
-	mesh.radial_segments = 12
-	mesh.rings = 6
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(1.0, 0.95, 0.2, 0.55)
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mi.material_override = mat
-	mi.mesh = mesh
-	mi.global_transform = Transform3D(Basis.IDENTITY, dir.normalized() * (_current_moon.base_radius * 1.06))
-	return mi
+	_current_moon.set_hover_tile(idx, HOVER_COLOR)
 
 func _build_toolbar() -> HBoxContainer:
 	var box := HBoxContainer.new()
 	box.name = "MoonSculptToolbar"
 	box.add_child(VSeparator.new())
 
-	_active_toggle = Button.new()
-	_active_toggle.text = "Скульптинг"
-	_active_toggle.tooltip_text = "Пока включено: ЛКМ + перетаскивание в 3D-виде красит тайлы Moon. Для орбиты камеры используйте среднюю кнопку мыши."
-	_active_toggle.toggle_mode = true
-	_active_toggle.toggled.connect(func(pressed): if not pressed: _clear_preview())
-	box.add_child(_active_toggle)
+	_edit_toggle = Button.new()
+	_edit_toggle.text = "Гексы"
+	_edit_toggle.tooltip_text = "Пока включено: ЛКМ по гексу открывает панель с его passability/risk. Для орбиты камеры используйте среднюю кнопку мыши."
+	_edit_toggle.toggle_mode = true
+	_edit_toggle.toggled.connect(func(pressed): if not pressed and is_instance_valid(_current_moon): _current_moon.clear_hover_tile())
+	box.add_child(_edit_toggle)
 
 	_settings_button = Button.new()
 	_settings_button.text = "⚙"
-	_settings_button.tooltip_text = "Настройки кисти (тип, размер, сила, скорость, риск)"
-	_settings_button.pressed.connect(_toggle_settings_popup)
+	_settings_button.tooltip_text = "Показать панель выбранного гекса"
+	_settings_button.pressed.connect(func(): if _selected_tile_index >= 0: _show_settings_popup())
 	box.add_child(_settings_button)
+
+	_risk_toggle = Button.new()
+	_risk_toggle.text = "Риск"
+	_risk_toggle.tooltip_text = "Показать карту риска (та же раскраска, что в игре при выбранном ровере)."
+	_risk_toggle.toggle_mode = true
+	_risk_toggle.toggled.connect(_on_risk_toggle)
+	box.add_child(_risk_toggle)
 
 	return box
 
-func _toggle_settings_popup() -> void:
-	if _settings_popup.visible:
-		_settings_popup.hide()
-		return
-	var btn_rect := _settings_button.get_global_rect()
-	var popup_pos := Vector2i(btn_rect.position.x, btn_rect.end.y)
-	_settings_popup.popup(Rect2i(popup_pos, Vector2i.ZERO))
-
 func _build_settings_popup() -> PopupPanel:
 	var popup := PopupPanel.new()
-	popup.name = "MoonSculptSettings"
+	popup.name = "MoonSculptTileSettings"
 
 	var vbox := VBoxContainer.new()
 	popup.add_child(vbox)
 
-	var kind_row := HBoxContainer.new()
-	vbox.add_child(kind_row)
-	_kind_option = OptionButton.new()
-	_kind_option.add_item("Гора", HexTile.Kind.MOUNTAIN)
-	_kind_option.add_item("Кратер", HexTile.Kind.CRATER)
-	_kind_option.add_item("Плато", HexTile.Kind.PLATEAU)
-	_kind_option.add_item("Равнина", HexTile.Kind.PLAIN)
-	_kind_option.item_selected.connect(_on_kind_selected)
-	kind_row.add_child(_kind_option)
+	_tile_label = Label.new()
+	_tile_label.text = "Гекс не выбран"
+	vbox.add_child(_tile_label)
+	vbox.add_child(HSeparator.new())
 
-	var mode_row := HBoxContainer.new()
-	vbox.add_child(mode_row)
-	_mode_group = ButtonGroup.new()
-	_raise_button = Button.new()
-	_raise_button.text = "Поднять"
-	_raise_button.toggle_mode = true
-	_raise_button.button_pressed = true
-	_raise_button.button_group = _mode_group
-	mode_row.add_child(_raise_button)
-	_lower_button = Button.new()
-	_lower_button.text = "Опустить"
-	_lower_button.toggle_mode = true
-	_lower_button.button_group = _mode_group
-	mode_row.add_child(_lower_button)
+	_passability_slider = _make_slider()
+	_passability_value_label = _add_slider_row(vbox, "Проходимость", _passability_slider)
+	_passability_slider.value_changed.connect(_on_passability_changed)
 
-	_impassable_toggle = Button.new()
-	_impassable_toggle.text = "Непроходимо"
-	_impassable_toggle.toggle_mode = true
-	vbox.add_child(_impassable_toggle)
+	_risk_slider = _make_slider()
+	_risk_value_label = _add_slider_row(vbox, "Риск", _risk_slider)
+	_risk_slider.value_changed.connect(_on_risk_changed)
+	_risk_slider.tooltip_text = "Шанс безвозвратно потерять ровер за один заезд на этот гекс."
 
 	vbox.add_child(HSeparator.new())
 
-	_brush_size_slider = _make_slider(0, BRUSH_SIZE_MAX, 1, 0)
-	_brush_size_value_label = _add_slider_row(vbox, "Размер (тайлов)", _brush_size_slider)
-
-	_strength_slider = _make_slider(STRENGTH_MIN, STRENGTH_MAX, 0.05, 1.0)
-	_strength_value_label = _add_slider_row(vbox, "Сила", _strength_slider)
-
-	_speed_slider = _make_slider(SLIDER_MIN, SLIDER_MAX, 0.05, 0.7)
-	_speed_value_label = _add_slider_row(vbox, "Скорость", _speed_slider)
-
-	_risk_slider = _make_slider(SLIDER_MIN, SLIDER_MAX, 0.05, 1.5)
-	_risk_value_label = _add_slider_row(vbox, "Риск", _risk_slider)
+	_add_settlement_button = Button.new()
+	_add_settlement_button.text = "Добавить поселение"
+	_add_settlement_button.tooltip_text = "Добавляет поселение на этот гекс."
+	_add_settlement_button.disabled = true
+	_add_settlement_button.pressed.connect(_on_add_settlement_pressed)
+	vbox.add_child(_add_settlement_button)
 
 	return popup
 
@@ -288,18 +274,16 @@ func _add_slider_row(parent: VBoxContainer, label_text: String, slider: HSlider)
 	row.add_child(slider)
 
 	var value_label := Label.new()
-	value_label.custom_minimum_size = Vector2(40, 0)
-	value_label.text = "%.2f" % slider.value
+	value_label.custom_minimum_size = Vector2(45, 0)
+	value_label.text = "0%"
 	row.add_child(value_label)
-	slider.value_changed.connect(func(v): value_label.text = "%.2f" % v)
 
 	return value_label
 
-func _make_slider(min_v: float, max_v: float, step: float, default_v: float) -> HSlider:
+func _make_slider() -> HSlider:
 	var s := HSlider.new()
-	s.min_value = min_v
-	s.max_value = max_v
-	s.step = step
-	s.value = default_v
-	s.custom_minimum_size = Vector2(140, 0)
+	s.min_value = 0.0
+	s.max_value = 100.0
+	s.step = 1.0
+	s.custom_minimum_size = Vector2(160, 0)
 	return s

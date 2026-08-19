@@ -1,52 +1,44 @@
 class_name RoverShopPopup
 extends CanvasLayer
-## Opened by the "+" fleet slot: pick one of the purchasable rover types.
-## Actual spending/instancing happens in Main, this just raises the intent.
+## Opened by the "+" fleet slot. The 3 cards are real scene nodes
+## (ui/ShopCard.tscn) placed directly in this scene - this script only
+## binds data to them, it doesn't build any UI.
 
-@onready var rows_container: VBoxContainer = $Panel/VBox/RowsContainer
+@onready var title_label: Label = $Panel/VBox/TitleRow/TitleLabel
 @onready var close_button: Button = $Panel/VBox/TitleRow/CloseButton
+@onready var cards: Array[ShopCard] = [
+	$Panel/VBox/RowsContainer/ShopCardScout,
+	$Panel/VBox/RowsContainer/ShopCardHauler,
+	$Panel/VBox/RowsContainer/ShopCardHeavy,
+]
 
-var _buy_buttons: Dictionary = {} # RoverData -> Button
+var _built := false
 
 func _ready() -> void:
 	visible = false
-	close_button.pressed.connect(func(): visible = false)
+	close_button.pressed.connect(close)
 	EventBus.buy_rover_requested.connect(open)
 	EventBus.money_changed.connect(func(_a, _d): _refresh())
 	EventBus.rover_purchased.connect(func(_r): _refresh())
-	_build_rows()
+	EventBus.language_changed.connect(_refresh)
 
+## Card setup needs GameState.rover_types, which Main only populates in its
+## own _ready() - this popup is a sibling, so building on open() (always
+## after the world exists) avoids relying on node-ready ordering.
 func open() -> void:
+	if not _built:
+		for i in cards.size():
+			cards[i].setup(GameState.rover_types[i])
+		_built = true
 	_refresh()
 	visible = true
 
-func _build_rows() -> void:
-	for child in rows_container.get_children():
-		child.queue_free()
-	_buy_buttons.clear()
-	for rover_data: RoverData in GameState.rover_types:
-		rows_container.add_child(_make_row(rover_data))
-	_refresh()
-
-func _make_row(data: RoverData) -> HBoxContainer:
-	var row := HBoxContainer.new()
-
-	var label := Label.new()
-	label.custom_minimum_size = Vector2(320, 0)
-	label.text = "%s — %d₽\nСкорость %.1f · разряд %.1f%%/с · груз %.0f кг" % [
-		data.display_name, int(data.purchase_cost), data.base_speed, data.battery_drain_rate, data.cargo_capacity
-	]
-	row.add_child(label)
-
-	var buy_button := Button.new()
-	buy_button.text = "Купить"
-	buy_button.pressed.connect(func(): EventBus.rover_type_selected_for_purchase.emit(data))
-	row.add_child(buy_button)
-	_buy_buttons[data] = buy_button
-
-	return row
+func close() -> void:
+	visible = false
 
 func _refresh() -> void:
-	var full := GameState.rovers.size() >= GameState.MAX_ROVER_SLOTS
-	for data: RoverData in _buy_buttons.keys():
-		_buy_buttons[data].disabled = full or GameState.money < data.purchase_cost
+	title_label.text = Settings.t("shop_title")
+	if not _built:
+		return
+	for card in cards:
+		card.refresh()

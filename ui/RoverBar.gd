@@ -10,7 +10,9 @@ const ROVER_CARD_SCENE := preload("res://ui/RoverCard.tscn")
 func _ready() -> void:
 	add_button.pressed.connect(func(): EventBus.buy_rover_requested.emit())
 	EventBus.rover_purchased.connect(_add_rover_card)
+	EventBus.rover_lost.connect(func(r, _reason): _remove_rover_card(r))
 	EventBus.money_changed.connect(func(_a, _d): _refresh_add_button())
+	EventBus.language_changed.connect(_refresh_add_button)
 	_refresh_add_button()
 
 func _add_rover_card(rover: Rover) -> void:
@@ -19,7 +21,14 @@ func _add_rover_card(rover: Rover) -> void:
 	card.setup(rover)
 	_refresh_add_button()
 
+func _remove_rover_card(rover: Rover) -> void:
+	for card in cards_container.get_children():
+		if card.rover == rover:
+			card.queue_free()
+			break
+	_refresh_add_button()
+
 func _refresh_add_button() -> void:
 	var full := GameState.rovers.size() >= GameState.MAX_ROVER_SLOTS
 	add_button.disabled = full
-	add_button.text = "Слоты заполнены" if full else "+"
+	add_button.text = Settings.t("slots_full") if full else "+"

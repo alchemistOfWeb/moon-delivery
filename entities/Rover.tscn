@@ -6,3 +6,11 @@
 script = ExtResource("1")
 
 [node name="ModelPivot" type="Node3D" parent="."]
+
+[node name="NightLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 0)
+light_color = Color(1, 1, 1, 1)
+light_energy = 1.8
+omni_range = 2.0
+shadow_enabled = false
+visible = false

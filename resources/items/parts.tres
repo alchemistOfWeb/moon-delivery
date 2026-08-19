@@ -5,7 +5,8 @@
 [resource]
 script = ExtResource("1")
 id = &"parts"
-display_name = "Запчасти"
+name_key = &"item_parts"
+icon_glyph = "Pt"
 weight_kg = 15.0
 price = 60.0
 icon_color = Color(0.6, 0.6, 0.65, 1)

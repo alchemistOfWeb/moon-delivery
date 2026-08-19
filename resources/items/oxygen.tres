@@ -5,7 +5,8 @@
 [resource]
 script = ExtResource("1")
 id = &"oxygen"
-display_name = "Кислород"
+name_key = &"item_oxygen"
+icon_glyph = "O2"
 weight_kg = 8.0
 price = 40.0
 icon_color = Color(0.3, 0.62, 1, 1)

@@ -1,55 +1,51 @@
 class_name RoverCard
 extends PanelContainer
 ## One rover's slot in the bottom fleet bar: a live-rendered icon of its
-## model, battery bar, and status - dimmed with a status label whenever the
-## rover isn't at base, per spec.
-
-const ICON_ROVER_MODEL := "res://assets/kenney_space_kit/Models/GLTF format/rover.glb"
+## model, blue energy bar, "cur/cap" weight, one of the 4 status strings,
+## and an always-available "Инвентарь" button (point 14).
 
 var rover: Rover
 
 @onready var click_button: Button = $VBox/IconArea/ClickButton
 @onready var model_pivot: Node3D = $VBox/IconArea/ViewportContainer/IconViewport/ModelPivot
-@onready var icon_container: SubViewportContainer = $VBox/IconArea/ViewportContainer
-@onready var status_label: Label = $VBox/IconArea/StatusLabel
-@onready var name_label: Label = $VBox/NameLabel
-@onready var battery_bar: ProgressBar = $VBox/BatteryBar
-@onready var load_button: Button = $VBox/ButtonsRow/LoadButton
-@onready var return_button: Button = $VBox/ButtonsRow/ReturnButton
+@onready var weight_label: Label = $VBox/WeightLabel
+@onready var energy_bar: ProgressBar = $VBox/EnergyMargin/EnergyBar
+@onready var status_label: Label = $VBox/StatusLabel
+@onready var inventory_button: Button = $VBox/InventoryButton
+@onready var selection_outline: Panel = $SelectionOutline
 
 func setup(r: Rover) -> void:
 	rover = r
-	name_label.text = r.data.display_name
 	_build_icon()
 	click_button.pressed.connect(func(): EventBus.rover_selected.emit(rover))
-	load_button.pressed.connect(func(): EventBus.load_cargo_requested.emit(rover))
-	return_button.pressed.connect(func(): EventBus.return_to_base_requested.emit(rover))
+	inventory_button.pressed.connect(func(): EventBus.inventory_requested.emit(rover))
 	EventBus.rover_state_changed.connect(_on_state_changed)
 	EventBus.rover_selected.connect(_on_selection_changed)
 	EventBus.rover_deselected.connect(func(): _on_selection_changed(null))
+	EventBus.language_changed.connect(_refresh)
 	_refresh()
 
 func _process(_delta: float) -> void:
-	if rover:
-		battery_bar.value = rover.current_battery
+	if rover == null:
+		return
+	energy_bar.value = rover.energy_percent
+	weight_label.text = "%d/%d" % [int(round(rover.cargo_weight())), rover.data.cargo_capacity]
 
 func _on_state_changed(r: Rover) -> void:
 	if r == rover:
 		_refresh()
 
 func _on_selection_changed(selected: Rover) -> void:
-	self_modulate = Color(0.7, 0.85, 1.0) if selected == rover else Color(1, 1, 1)
+	var is_selected := selected == rover
+	self_modulate = Color(0.7, 0.85, 1.0) if is_selected else Color(1, 1, 1)
+	selection_outline.visible = is_selected
 
 func _refresh() -> void:
-	var at_base := rover.state == Rover.State.AT_BASE
 	status_label.text = rover.status_text()
-	status_label.visible = not at_base
-	icon_container.modulate = Color(1, 1, 1) if at_base else Color(0.55, 0.55, 0.55)
-	load_button.disabled = not rover.can_edit_cargo()
-	return_button.visible = not at_base and rover.state != Rover.State.MOVING_TO_BASE
+	inventory_button.text = Settings.t("btn_inventory")
 
 func _build_icon() -> void:
-	var scene: PackedScene = load(ICON_ROVER_MODEL)
-	var model := scene.instantiate()
+	var model := rover.data.model_scene.instantiate()
+	model.scale = Vector3.ONE * rover.data.model_scale
 	model_pivot.add_child(model)
 	ModelUtil.apply_tint(model, rover.data.tint)

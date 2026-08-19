@@ -1,41 +1,47 @@
 class_name HUD
 extends CanvasLayer
-## Top bar: money and time remaining until the 2-hour survival win, plus a
-## short-lived toast for feedback like "route unreachable".
+## Top-left money + rating readout, plus a short-lived toast for feedback
+## like "route unreachable" or "rover lost".
 
 @onready var money_label: Label = $Panel/HBox/MoneyLabel
-@onready var timer_label: Label = $Panel/HBox/TimerLabel
+@onready var rating_label: Label = $Panel/HBox/RatingLabel
 @onready var toast_label: Label = $ToastLabel
 
 var _toast_timer: float = 0.0
 
 func _ready() -> void:
 	EventBus.money_changed.connect(_on_money_changed)
+	EventBus.rating_changed.connect(_on_rating_changed)
 	EventBus.route_unreachable.connect(_on_route_unreachable)
+	EventBus.rover_lost.connect(_on_rover_lost)
+	EventBus.language_changed.connect(_refresh_static_text)
 	toast_label.visible = false
-	_on_money_changed(GameState.money, 0.0)
+	_refresh_static_text()
 
 func _process(delta: float) -> void:
-	var remaining := maxf(GameState.WIN_TIME_SECONDS - GameState.elapsed_seconds, 0.0)
-	timer_label.text = "До победы: %s" % _format_time(remaining)
-
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0:
 			toast_label.visible = false
 
+func _refresh_static_text() -> void:
+	_on_money_changed(GameState.money, 0.0)
+	_on_rating_changed(GameState.rating, 0)
+
 func _on_money_changed(amount: float, _delta: float) -> void:
-	money_label.text = "Деньги: %d" % int(round(amount))
-	money_label.modulate = Color(1, 0.45, 0.4) if amount < 0.0 else Color(1, 1, 1)
+	money_label.text = Settings.t("hud_money", [str(int(round(amount)))])
 
-func _on_route_unreachable(_rover: Rover, _building: OutpostBuilding) -> void:
-	toast_label.text = "Маршрут недоступен: место отрезано непроходимой местностью"
+func _on_rating_changed(amount: int, _delta: int) -> void:
+	rating_label.text = Settings.t("hud_rating", [str(amount)])
+	rating_label.modulate = Color(1, 0.45, 0.4) if amount < 0 else Color(1, 1, 1)
+
+func _on_route_unreachable(_rover: Rover) -> void:
+	_show_toast(Settings.t("toast_route_unreachable"))
+
+func _on_rover_lost(_rover: Rover, reason: String) -> void:
+	_show_toast(Settings.t("toast_energy_depleted") if reason == "energy" else Settings.t("toast_rover_lost"))
+
+func _show_toast(text: String) -> void:
+	toast_label.text = text
 	toast_label.visible = true
-	_toast_timer = 3.0
-
-func _format_time(seconds: float) -> String:
-	var total := int(seconds)
-	var h := total / 3600
-	var m := (total % 3600) / 60
-	var s := total % 60
-	return "%02d:%02d:%02d" % [h, m, s]
+	_toast_timer = 3.5

@@ -16,11 +16,15 @@ static func apply_tint(node: Node, tint: Color) -> void:
 	for child in node.get_children():
 		apply_tint(child, tint)
 
-## Kenney models don't share one pivot convention (some sit on their base,
-## some are centered) - this measures the model's real bounding box relative
-## to `pivot` (an already-in-tree ancestor placed on the surface) and nudges
-## `model` up/down so its lowest point touches the pivot's origin, i.e. the
-## surface point. Call after `pivot.add_child(model)`.
+## Kenney models don't share one pivot convention - some are centered on
+## their own origin, but several (e.g. hangar_roundGlass, hangar_largeA) have
+## their origin sitting at a corner of their footprint instead of the middle,
+## which - left uncorrected - reads as the whole building being visibly
+## offset to one side of its tile even though the pivot itself is dead-on
+## the tile center. This measures the model's real bounding box relative to
+## `pivot` (an already-in-tree ancestor placed on the surface) and nudges
+## `model` so it's centered in X/Z and its lowest point touches the pivot's
+## origin (the surface point) in Y. Call after `pivot.add_child(model)`.
 static func snap_to_base(model: Node3D, pivot: Node3D) -> void:
 	var combined := AABB()
 	var has_bounds := false
@@ -33,7 +37,10 @@ static func snap_to_base(model: Node3D, pivot: Node3D) -> void:
 		combined = world_aabb if not has_bounds else combined.merge(world_aabb)
 		has_bounds = true
 	if has_bounds:
+		var center := combined.position + combined.size * 0.5
+		model.position.x -= center.x
 		model.position.y -= combined.position.y
+		model.position.z -= center.z
 
 static func _mesh_instances(node: Node) -> Array[MeshInstance3D]:
 	var result: Array[MeshInstance3D] = []
