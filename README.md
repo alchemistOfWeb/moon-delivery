@@ -7,6 +7,13 @@
 неподвижно в мировых координатах — от этого сама собой возникает смена дня и ночи, и
 ровер/поселения включают прожектор на тёмной стороне (см. "Фон, вращение и подсветка риска").
 
+<p align="center">
+  <img src="docs/screenshots/main_menu.png" width="49%" alt="Главное меню">
+  <img src="docs/screenshots/rules_popup.png" width="49%" alt="Правила и управление">
+  <img src="docs/screenshots/planet_view.png" width="49%" alt="Гекс-сфера планеты с декорациями">
+  <img src="docs/screenshots/inventory.png" width="49%" alt="Инвентарь ровера">
+</p>
+
 ## Готовая сборка (Windows) — без установки Godot
 
 [Скачать билд (Google Drive)](https://drive.google.com/file/d/1ZkWzMHAKnDa2Z914NwPBdylC5Pkbob6c/view?usp=sharing)
