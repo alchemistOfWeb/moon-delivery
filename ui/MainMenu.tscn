@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://ui/MainMenu.gd" id="1"]
 [ext_resource type="PackedScene" path="res://ui/SettingsMenu.tscn" id="2"]
+[ext_resource type="PackedScene" path="res://ui/CreditsMenu.tscn" id="8"]
 [ext_resource type="Script" path="res://ui/MenuBackground.gd" id="3"]
 [ext_resource type="Shader" path="res://world/SpaceSky.gdshader" id="4"]
 [ext_resource type="Texture2D" path="res://assets/textures/moon/moon_diffuse_1k.jpg" id="5"]
@@ -105,8 +106,14 @@ text = "Начать игру"
 layout_mode = 2
 text = "Настройки"
 
+[node name="CreditsButton" type="Button" parent="VBox"]
+layout_mode = 2
+text = "Титры"
+
 [node name="QuitButton" type="Button" parent="VBox"]
 layout_mode = 2
 text = "Выйти"
 
 [node name="SettingsMenu" parent="." instance=ExtResource("2")]
+
+[node name="CreditsMenu" parent="." instance=ExtResource("8")]

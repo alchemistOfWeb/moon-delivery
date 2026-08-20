@@ -25,6 +25,15 @@ extends Resource
 ## vehicle (and its cargo) is lost for good.
 @export_range(0.0, 100.0) var risk: float = 0.0
 
+## Purely cosmetic - a decorative prop the moon_sculpt brush can paint on top
+## of the tile (see Moon.DECORATION_MODELS/BUG_MESH_PATH). Independent of
+## passability/risk; doesn't affect gameplay at all. The three BUGS_* entries
+## are the same creature model recolored (see Moon.BUG_TINT), each its own
+## paintable preset that never mixes with the others on one tile - see
+## moon_sculpt_plugin.gd's VISUAL_PRESETS.
+enum VisualVariant { NONE, MOUNTAIN, TALL_MOUNTAINS, CRATERS, BIG_CRATER, BUGS_RED, BUGS_YELLOW, BUGS_PURPLE }
+@export var visual_variant: VisualVariant = VisualVariant.NONE
+
 func is_pentagon() -> bool:
 	return neighbor_indices.size() == 5
 

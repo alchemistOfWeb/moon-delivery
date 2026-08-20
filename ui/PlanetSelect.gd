@@ -1,8 +1,9 @@
 extends Control
 ## Planet size + difficulty picker between the main menu and Main.tscn.
-## Defaults to medium/medium per spec. All 6 buttons are real scene nodes
-## (see PlanetSelect.tscn) with their toggle-group wired in the editor -
-## this script only reacts to presses and updates labels, it builds nothing.
+## Defaults to small/medium - medium and large planets are disabled for now
+## (see PlanetSelect.tscn's MediumButton/LargeButton). All 6 buttons are real
+## scene nodes with their toggle-group wired in the editor - this script only
+## reacts to presses and updates labels, it builds nothing.
 
 @onready var title_label: Label = $VBox/TitleLabel
 @onready var planet_label: Label = $VBox/PlanetLabel
@@ -21,7 +22,7 @@ extends Control
 	GameState.Difficulty.HIGH: $VBox/DifficultyRow/HighButton,
 }
 
-var _selected_planet: GameState.PlanetSize = GameState.PlanetSize.MEDIUM
+var _selected_planet: GameState.PlanetSize = GameState.PlanetSize.SMALL
 var _selected_difficulty: GameState.Difficulty = GameState.Difficulty.MEDIUM
 
 func _ready() -> void:

@@ -1,0 +1,25 @@
+[remap]
+
+importer="wavefront_obj"
+importer_version=1
+type="Mesh"
+uid="uid://wj4os0qyxt8l"
+path="res://.godot/imported/Monster #6.obj-6f3d0b28c39d1ad0c7aaabe7a19bec92.mesh"
+
+[deps]
+
+files=["res://.godot/imported/Monster #6.obj-6f3d0b28c39d1ad0c7aaabe7a19bec92.mesh"]
+
+source_file="res://assets/monsters_pack/3D Models/Monster #6.obj"
+dest_files=["res://.godot/imported/Monster #6.obj-6f3d0b28c39d1ad0c7aaabe7a19bec92.mesh", "res://.godot/imported/Monster #6.obj-6f3d0b28c39d1ad0c7aaabe7a19bec92.mesh"]
+
+[params]
+
+generate_tangents=true
+generate_lods=true
+generate_shadow_mesh=true
+generate_lightmap_uv2=false
+generate_lightmap_uv2_texel_size=0.2
+scale_mesh=Vector3(1, 1, 1)
+offset_mesh=Vector3(0, 0, 0)
+force_disable_mesh_compression=false

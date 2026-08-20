@@ -21,14 +21,16 @@ Settings="*res://autoload/Settings.gd"
 EventBus="*res://autoload/EventBus.gd"
 GameState="*res://autoload/GameState.gd"
 MusicPlayer="*res://autoload/MusicPlayer.gd"
-
-[gui]
-
-theme/custom="res://ui/theme/game_theme.tres"
+SfxPlayer="*res://autoload/SfxPlayer.gd"
+CursorManager="*res://autoload/CursorManager.gd"
 
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/moon_sculpt/plugin.cfg")
+
+[gui]
+
+theme/custom="res://ui/theme/game_theme.tres"
 
 [physics]
 

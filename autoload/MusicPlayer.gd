@@ -26,6 +26,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_player = AudioStreamPlayer.new()
 	_player.process_mode = Node.PROCESS_MODE_ALWAYS
+	_player.bus = Settings.MUSIC_BUS
 	add_child(_player)
 	_player.finished.connect(_on_finished)
 

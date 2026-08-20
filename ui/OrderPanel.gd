@@ -1,7 +1,7 @@
 class_name OrderPanel
 extends PanelContainer
 ## Floating timer + goods-icon panel for one settlement's active order.
-## Fixed 3 icon slots (orders never need more - see Settlement._spawn_order),
+## Fixed 3 icon slots (orders never need more - see Settlement.spawn_order),
 ## hidden when unused. Pure data-binding, no nodes created in script.
 
 @onready var timer_label: Label = $VBox/TimerLabel

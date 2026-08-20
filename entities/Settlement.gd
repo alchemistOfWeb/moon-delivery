@@ -2,9 +2,11 @@
 class_name Settlement
 extends Node3D
 ## A statically pre-placed delivery-point dome (point 1 under "Поселения").
-## Rolls a new Order while it has none active; once a deadline passes, a
-## same-length red countdown starts - if that also runs out, the order is
-## cancelled with an escalating rating penalty (point 3).
+## Orders are handed out by GameState's single shared spawn timer (see
+## GameState._try_spawn_order()), not rolled independently here - this class
+## just builds one when asked (spawn_order()) and tracks it: once a deadline
+## passes, a same-length red countdown starts - if that also runs out, the
+## order is cancelled with an escalating rating penalty (point 3).
 ##
 ## @tool + positioning via get_parent() (not GameState.moon) so it sits
 ## correctly on the sphere both in the editor and during actual play. The
@@ -23,7 +25,6 @@ extends Node3D
 var tile_index: int = -1
 var active_order: Order
 
-var _order_cooldown: float = 0.0
 var _gameplay_active: bool = false
 
 @onready var model_pivot: Node3D = $ModelPivot
@@ -40,9 +41,6 @@ func _ready() -> void:
 		return
 	tile_index = moon.find_nearest_tile_index(direction)
 	GameState.settlements.append(self)
-	## Random phase offset so settlements don't all roll their first order
-	## in lockstep - every order after this uses the tier's exact cooldown.
-	_order_cooldown = randf_range(0.0, GameState.order_limits()["cooldown"])
 	_gameplay_active = true
 
 func _process(delta: float) -> void:
@@ -50,9 +48,6 @@ func _process(delta: float) -> void:
 		return
 	night_light.visible = global_transform.basis.y.dot(GameState.sun_direction) < 0.05
 	if active_order == null:
-		_order_cooldown -= delta
-		if _order_cooldown <= 0.0:
-			_spawn_order()
 		return
 
 	var order := active_order
@@ -104,16 +99,27 @@ func try_fulfill(rover: Rover) -> void:
 ## min_items if the tier requires it (cheapest items first, so a tight
 ## budget still fits), then optionally padded further at random up to
 ## max_value - which is why order size varies rather than always maxing out.
-func _spawn_order() -> void:
-	var pool: Array[ItemDef] = GameState.item_defs.duplicate()
-	if pool.is_empty():
-		return
-	pool.shuffle()
+## Called by GameState._try_spawn_order() when it picks this settlement, not
+## on a per-settlement timer - see the class doc above.
+func spawn_order() -> void:
 	var limits := GameState.order_limits()
 	var max_value: float = limits["max_value"]
 	var min_items: int = limits["min_items"]
+	var max_types: int = limits["max_types"]
 
-	var type_count := randi_range(1, mini(3, pool.size()))
+	## Candidate types are drawn from only the cheapest cheap_pool_fraction of
+	## all items (1.0 later in the run = no restriction at all) - early
+	## orders should read as simple asks for cheap goods, not a random mix
+	## that happens to include the priciest item in the game turn 1.
+	var sorted_by_price: Array[ItemDef] = GameState.item_defs.duplicate()
+	if sorted_by_price.is_empty():
+		return
+	sorted_by_price.sort_custom(func(a, b): return GameState.item_price(a) < GameState.item_price(b))
+	var pool_size: int = maxi(1, ceili(sorted_by_price.size() * float(limits["cheap_pool_fraction"])))
+	var pool: Array[ItemDef] = sorted_by_price.slice(0, pool_size)
+	pool.shuffle()
+
+	var type_count := randi_range(1, mini(max_types, pool.size()))
 	var chosen: Array[ItemDef] = pool.slice(0, type_count)
 	chosen.sort_custom(func(a, b): return GameState.item_price(a) < GameState.item_price(b))
 
@@ -153,7 +159,9 @@ func _spawn_order() -> void:
 	order.items = items
 	order.value = total_value
 	var distance := NavGraph.arc_distance(GameState.moon, GameState.base_direction, direction)
-	order.deadline_seconds = 50.0 + distance * 2.2
+	var deadline_base: float = GameState.difficulty_params()["deadline_base"]
+	var deadline_mult: float = GameState.difficulty_params()["deadline_mult"]
+	order.deadline_seconds = (deadline_base + distance * 2.2) * deadline_mult
 	active_order = order
 	EventBus.order_spawned.emit(order)
 
@@ -164,7 +172,6 @@ func _expire_order() -> void:
 
 func _clear_order() -> void:
 	active_order = null
-	_order_cooldown = GameState.order_limits()["cooldown"]
 
 func _update_transform() -> void:
 	if not is_inside_tree():

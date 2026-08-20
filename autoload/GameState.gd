@@ -31,22 +31,36 @@ const PLANET_SCENES := {
 ## penalty_mult scales the escalating late-delivery/expiry rating penalty.
 ## goods_price_mult scales cargo item purchase price. bonus_mult scales the random
 ## 10-30% on-time delivery bonus. rover_price_mult scales rover purchase cost.
+## order_cooldown_mult scales the shared order-spawn timer (see
+## order_limits()/_try_spawn_order()). deadline_base is the distance-independent
+## part of an order's deadline; deadline_mult scales the whole deadline
+## (base + distance) on top of that (see Settlement.spawn_order) - Low uses
+## this to give noticeably more breathing room than the base numbers alone
+## would, rather than just nudging deadline_base up.
 const DIFFICULTY_PARAMS := {
-	Difficulty.LOW: {"penalty_mult": 0.5, "goods_price_mult": 0.9, "bonus_mult": 1.1, "rover_price_mult": 1.0},
-	Difficulty.MEDIUM: {"penalty_mult": 1.0, "goods_price_mult": 1.0, "bonus_mult": 1.0, "rover_price_mult": 1.0},
-	Difficulty.HIGH: {"penalty_mult": 2.0, "goods_price_mult": 1.0, "bonus_mult": 0.91, "rover_price_mult": 1.1},
+	Difficulty.LOW: {"penalty_mult": 0.5, "goods_price_mult": 0.9, "bonus_mult": 1.1, "rover_price_mult": 1.0, "order_cooldown_mult": 1.5, "deadline_base": 65.0, "deadline_mult": 1.5},
+	Difficulty.MEDIUM: {"penalty_mult": 1.0, "goods_price_mult": 1.0, "bonus_mult": 1.0, "rover_price_mult": 1.0, "order_cooldown_mult": 1.0, "deadline_base": 50.0, "deadline_mult": 1.0},
+	Difficulty.HIGH: {"penalty_mult": 2.0, "goods_price_mult": 1.15, "bonus_mult": 0.91, "rover_price_mult": 1.1, "order_cooldown_mult": 0.7, "deadline_base": 40.0, "deadline_mult": 1.0},
 }
 
-## Order pacing/size ramps up in three phases over the run's first 10
-## minutes, then holds steady. "until" is how long each phase lasts (in
-## elapsed_seconds), "cooldown" is the settlement's delay between orders,
-## "max_value"/"min_items" bound how big an order can be (min_items is a
-## total item count across all types, 0 = no floor beyond the natural 1+
-## every order already has).
+## Order pacing/size/composition ramps up in three phases over the run's
+## first 10 minutes, then holds steady. "until" is how long each phase lasts
+## (in elapsed_seconds). "cooldown" is the delay of the single, *map-wide*
+## shared spawn timer before the difficulty multiplier applies (see
+## order_limits() and GameState._try_spawn_order() - one shared timer picks a
+## random settlement that doesn't already have an order, rather than every
+## settlement rolling independently, so total order pressure no longer scales
+## with how many bases a planet happens to have). "max_value"/"min_items"
+## bound how big an order can be (min_items is a total item count across all
+## types, 0 = no floor beyond the natural 1+ every order already has).
+## "max_types" caps how many distinct item types one order mixes together.
+## "cheap_pool_fraction" is how much of the price-sorted item list (cheapest
+## first) an order is even allowed to draw its types from - both start low so
+## early orders read as simple, cheap asks and widen out as the run goes on.
 const ORDER_TIME_TIERS := [
-	{"until": 300.0, "cooldown": 60.0, "max_value": 100.0, "min_items": 0},
-	{"until": 600.0, "cooldown": 45.0, "max_value": 150.0, "min_items": 0},
-	{"until": INF, "cooldown": 30.0, "max_value": 200.0, "min_items": 2},
+	{"until": 300.0, "cooldown": 25.0, "max_value": 100.0, "min_items": 0, "max_types": 1, "cheap_pool_fraction": 0.5},
+	{"until": 600.0, "cooldown": 18.0, "max_value": 150.0, "min_items": 0, "max_types": 2, "cheap_pool_fraction": 0.75},
+	{"until": INF, "cooldown": 12.0, "max_value": 200.0, "min_items": 2, "max_types": 3, "cheap_pool_fraction": 1.0},
 ]
 
 ## Rating bonuses stack on top of the current time tier, but only the
@@ -92,6 +106,11 @@ const INVESTMENT_CHANCE_MIN := 0.01
 const INVESTMENT_CHANCE_MAX := 0.25
 var _investment_cooldown: float = INVESTMENT_INTERVAL_SEC
 
+## Grace period before the very first order of a run appears, and the
+## starting value of the shared order-spawn timer - see _try_spawn_order().
+const INITIAL_ORDER_DELAY_SEC := 5.0
+var _order_spawn_cooldown: float = INITIAL_ORDER_DELAY_SEC
+
 func _process(delta: float) -> void:
 	if game_active:
 		elapsed_seconds += delta
@@ -99,6 +118,26 @@ func _process(delta: float) -> void:
 		if _investment_cooldown <= 0.0:
 			_investment_cooldown += INVESTMENT_INTERVAL_SEC
 			_roll_investment()
+		_order_spawn_cooldown -= delta
+		if _order_spawn_cooldown <= 0.0:
+			_order_spawn_cooldown += order_limits()["cooldown"]
+			_try_spawn_order()
+
+## One order spawns at a time, map-wide, on the single shared cooldown above
+## (see order_limits()) rather than every settlement independently rolling
+## its own - the old per-settlement timers made total order pressure scale
+## with how many bases a planet happens to have, flooding a multi-settlement
+## map even on Low. Picks uniformly among settlements with no active order;
+## if every settlement is currently occupied, this cooldown period just
+## produces nothing and tries again next time.
+func _try_spawn_order() -> void:
+	var eligible: Array[Settlement] = []
+	for s in settlements:
+		if s.active_order == null:
+			eligible.append(s)
+	if eligible.is_empty():
+		return
+	eligible[randi() % eligible.size()].spawn_order()
 
 func _roll_investment() -> void:
 	var chance := clampf(float(rating) * 0.5 / 100.0, INVESTMENT_CHANCE_MIN, INVESTMENT_CHANCE_MAX)
@@ -130,10 +169,13 @@ func order_limits() -> Dictionary:
 			bonus_value = b["value"]
 			bonus_items = b["items"]
 			break
+	var cooldown: float = float(tier["cooldown"]) * float(difficulty_params()["order_cooldown_mult"])
 	return {
-		"cooldown": tier["cooldown"],
+		"cooldown": cooldown,
 		"max_value": float(tier["max_value"]) + bonus_value,
 		"min_items": int(tier["min_items"]) + bonus_items,
+		"max_types": int(tier["max_types"]),
+		"cheap_pool_fraction": float(tier["cheap_pool_fraction"]),
 	}
 
 func difficulty_params() -> Dictionary:
@@ -203,6 +245,7 @@ func reset() -> void:
 	elapsed_seconds = 0.0
 	late_penalty_count = 0
 	_investment_cooldown = INVESTMENT_INTERVAL_SEC
+	_order_spawn_cooldown = INITIAL_ORDER_DELAY_SEC
 	rovers.clear()
 	settlements.clear()
 	moon = null

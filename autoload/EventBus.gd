@@ -11,6 +11,10 @@ signal rover_state_changed(rover: Rover)
 signal rover_selected(rover: Rover)
 signal rover_deselected
 signal rover_lost(rover: Rover, reason: String)
+## Fired the moment a rover commits to heading somewhere - fresh dispatch,
+## mid-route reroute, or a shift-click queued leg. Purely a feedback hook
+## (see autoload/SfxPlayer.gd); gameplay state lives on rover_state_changed.
+signal rover_dispatched(rover: Rover)
 
 signal money_changed(amount: float, delta: float)
 signal rating_changed(amount: int, delta: int)

@@ -15,10 +15,6 @@ fill_to = Vector2(0, 1)
 
 [sub_resource type="StyleBoxTexture" id="StyleBoxTexture_bar"]
 texture = SubResource("GradientTexture2D_bar")
-content_margin_left = 28.0
-content_margin_top = 12.0
-content_margin_right = 28.0
-content_margin_bottom = 12.0
 
 [node name="HUD" type="CanvasLayer"]
 script = ExtResource("1")

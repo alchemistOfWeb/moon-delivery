@@ -51,6 +51,7 @@ func open(r: Rover) -> void:
 	if not _built:
 		_build_rows()
 	rover = r
+	EventBus.rover_selected.emit(r) ## viewing a rover's inventory selects it too, same as clicking its icon
 	_at_base = r.is_at_base()
 	_session_start_qty.clear()
 	_session_qty.clear()

@@ -18,9 +18,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -160.0
-offset_top = -110.0
+offset_top = -180.0
 offset_right = 160.0
-offset_bottom = 110.0
+offset_bottom = 180.0
 grow_horizontal = 2
 grow_vertical = 2
 
@@ -67,6 +67,36 @@ text = "Полноэкранный режим"
 
 [node name="CheckButton" type="CheckButton" parent="Panel/VBox/FullscreenRow"]
 layout_mode = 2
+
+[node name="MusicVolumeRow" type="HBoxContainer" parent="Panel/VBox"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Panel/VBox/MusicVolumeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Громкость музыки"
+
+[node name="HSlider" type="HSlider" parent="Panel/VBox/MusicVolumeRow"]
+custom_minimum_size = Vector2(140, 0)
+layout_mode = 2
+max_value = 1.0
+step = 0.05
+value = 0.8
+
+[node name="SfxVolumeRow" type="HBoxContainer" parent="Panel/VBox"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="Panel/VBox/SfxVolumeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Громкость звуков"
+
+[node name="HSlider" type="HSlider" parent="Panel/VBox/SfxVolumeRow"]
+custom_minimum_size = Vector2(140, 0)
+layout_mode = 2
+max_value = 1.0
+step = 0.05
+value = 0.8
 
 [node name="BackButton" type="Button" parent="Panel/VBox"]
 layout_mode = 2

@@ -53,6 +53,7 @@ theme_override_constants/separation = 10
 layout_mode = 2
 custom_minimum_size = Vector2(120, 0)
 toggle_mode = true
+button_pressed = true
 button_group = SubResource("ButtonGroup_planet")
 text = "Маленькая"
 
@@ -60,7 +61,7 @@ text = "Маленькая"
 layout_mode = 2
 custom_minimum_size = Vector2(120, 0)
 toggle_mode = true
-button_pressed = true
+disabled = true
 button_group = SubResource("ButtonGroup_planet")
 text = "Средняя"
 
@@ -68,6 +69,7 @@ text = "Средняя"
 layout_mode = 2
 custom_minimum_size = Vector2(120, 0)
 toggle_mode = true
+disabled = true
 button_group = SubResource("ButtonGroup_planet")
 text = "Большая"
 

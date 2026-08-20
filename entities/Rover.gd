@@ -31,6 +31,17 @@ var _render_segments: Array = [] ## visual layer only, see class doc
 var _render_seg_index: int = 0
 var _render_t: float = 0.0
 
+## Shift-click queue: extra legs appended after whatever the rover is already
+## committed to, consumed one at a time in _arrive() - can be stacked
+## arbitrarily deep.
+var queued_directions: Array[Vector3] = []
+
+## Plain-click reroute while already moving: can't teleport mid-flight, so the
+## new target is held here until the hop already in progress finishes (see
+## _on_tile_entered), then a fresh path is built starting from that tile.
+var _redirect_target: Vector3 = Vector3.ZERO
+var _redirect_pending: bool = false
+
 @onready var model_pivot: Node3D = $ModelPivot
 @onready var night_light: OmniLight3D = $NightLight
 
@@ -58,9 +69,48 @@ func _process(delta: float) -> void:
 func dispatch_to(target_dir: Vector3) -> bool:
 	if state == State.MOVING or state == State.LOST:
 		return false
+	queued_directions.clear()
+	if not _begin_path_to(target_dir):
+		EventBus.route_unreachable.emit(self)
+		return false
+	EventBus.rover_dispatched.emit(self)
+	return true
+
+## Reroute a rover that's already en route: the hop already committed to
+## finishes normally (the rover physically can't jump mid-flight), and the
+## turn onto the new path happens the moment that hop's tile is entered - see
+## _on_tile_entered. Clears any shift-click queue, since a plain reroute
+## replaces whatever was planned next.
+func redirect_to(target_dir: Vector3) -> bool:
+	if state != State.MOVING:
+		return false
+	queued_directions.clear()
+	_redirect_target = target_dir
+	_redirect_pending = true
+	EventBus.rover_dispatched.emit(self)
+	return true
+
+## Shift-click: append another destination after whatever's already planned
+## (current path, or the end of an already-queued chain) - repeatable any
+## number of times. Reachability is only checked once each leg actually
+## starts, in _arrive().
+func queue_to(target_dir: Vector3) -> void:
+	queued_directions.append(target_dir)
+	EventBus.rover_dispatched.emit(self)
+
+## Where a new shift-click leg would start from: the end of whatever's
+## already queued, or the end of the current path if nothing's queued yet -
+## used for the Shift-hover preview (see Main._update_hover).
+func queue_anchor_direction() -> Vector3:
+	if not queued_directions.is_empty():
+		return queued_directions[queued_directions.size() - 1]
+	if not path.is_empty():
+		return GameState.moon.tiles[path[path.size() - 1]].direction
+	return direction
+
+func _begin_path_to(target_dir: Vector3) -> bool:
 	var tile_path := GameState.nav_graph.find_tile_path(direction, target_dir)
 	if tile_path.is_empty():
-		EventBus.route_unreachable.emit(self)
 		return false
 	path = tile_path
 	path_index = 0
@@ -147,21 +197,34 @@ func _advance(delta: float) -> void:
 func _complete_render_segment(seg: Dictionary) -> void:
 	var tile_idx: int = seg["tile_idx"]
 	if tile_idx >= 0:
-		_on_tile_entered(tile_idx)
-		if state != State.MOVING:
-			return # lost mid-transit
+		var replaced := _on_tile_entered(tile_idx)
+		if state != State.MOVING or replaced:
+			return # lost mid-transit, or _on_tile_entered already started a fresh path
 	_render_seg_index += 1
 	_render_t = 0.0
 	if _render_seg_index >= _render_segments.size():
 		_arrive()
 
 ## Called once per tile actually entered - this is where the risk roll
-## happens (point 2: "при заезде на ячейку", not per second).
-func _on_tile_entered(tile_idx: int) -> void:
+## happens (point 2: "при заезде на ячейку", not per second), and where a
+## pending redirect_to() actually takes hold once it's safe to turn. Returns
+## true if the current `_render_segments`/`_render_seg_index` were just
+## replaced with a fresh path, so the caller must not keep advancing the old
+## (now-stale) segment list.
+func _on_tile_entered(tile_idx: int) -> bool:
 	path_index += 1
 	var risk: float = GameState.moon.tiles[tile_idx].risk
 	if risk > 0.0 and randf() * 100.0 < risk:
 		_get_lost("risk")
+		return false
+	if _redirect_pending:
+		_redirect_pending = false
+		if _begin_path_to(_redirect_target):
+			return true
+		EventBus.route_unreachable.emit(self)
+		_arrive()
+		return true
+	return false
 
 ## Permanent loss (energy depleted or a risk roll went bad): the rover and
 ## whatever cargo it carried are simply gone (point 5). Listeners (Main,
@@ -180,6 +243,11 @@ func _arrive() -> void:
 	_render_segments = []
 	_render_seg_index = 0
 	_render_t = 0.0
+	if not queued_directions.is_empty():
+		var next_dir: Vector3 = queued_directions.pop_front()
+		if _begin_path_to(next_dir):
+			return
+		EventBus.route_unreachable.emit(self)
 	var moon: Moon = GameState.moon
 	var tile_idx := moon.find_nearest_tile_index(direction)
 	if tile_idx == GameState.base_tile_index:

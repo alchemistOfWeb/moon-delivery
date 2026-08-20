@@ -217,7 +217,7 @@ func _handle_mouse_button(event: InputEventMouseButton) -> void:
 		_last_mouse = event.position
 	elif _drag_button == event.button_index:
 		if not _drag_moved:
-			_handle_click(event.button_index, event.position)
+			_handle_click(event.button_index, event.position, event.shift_pressed)
 		_dragging = false
 		_drag_button = -1
 
@@ -231,9 +231,9 @@ func _handle_mouse_motion(event: InputEventMouseMotion) -> void:
 			_yaw -= delta.x * ORBIT_SPEED
 			_pitch = clampf(_pitch - delta.y * ORBIT_SPEED, -1.4, 1.4)
 	else:
-		_update_hover(event.position)
+		_update_hover(event.position, event.shift_pressed)
 
-func _handle_click(button: int, screen_pos: Vector2) -> void:
+func _handle_click(button: int, screen_pos: Vector2, shift_held: bool) -> void:
 	if button == MOUSE_BUTTON_RIGHT:
 		if selected_rover:
 			EventBus.rover_deselected.emit()
@@ -251,15 +251,37 @@ func _handle_click(button: int, screen_pos: Vector2) -> void:
 		EventBus.rover_selected.emit(clicked_rover)
 		return
 
-	if selected_rover == null or selected_rover.state == Rover.State.MOVING:
+	if selected_rover == null:
 		return
-	if selected_rover.dispatch_to(moon.tiles[tile_idx].direction):
+	var target_dir: Vector3 = moon.tiles[tile_idx].direction
+	## Moving already: shift queues an extra leg after whatever's planned,
+	## plain click reroutes (finishes the current hop, then bends onto the
+	## new path - see Rover.redirect_to). Otherwise it's a fresh dispatch.
+	if selected_rover.state == Rover.State.MOVING:
+		if shift_held:
+			selected_rover.queue_to(target_dir)
+		else:
+			selected_rover.redirect_to(target_dir)
+		risk_label.visible = false
+		return
+	if selected_rover.dispatch_to(target_dir):
 		risk_label.visible = false
 
 ## World-space raycast hits vs. moon-local tile directions: converts one to
 ## the other so picking still lands on the right tile as the planet spins.
 func _to_moon_local(world_dir: Vector3) -> Vector3:
 	return moon.global_transform.basis.inverse() * world_dir
+
+## Target cursor over anything clickable-with-intent: a selectable rover, or
+## (with one already selected) a tile you could dispatch/reroute/queue to.
+func _update_hover_cursor(tile_idx: int) -> void:
+	if _find_visible_rover_on_tile(tile_idx):
+		CursorManager.set_target()
+		return
+	if selected_rover != null and not moon.tiles[tile_idx].is_impassable():
+		CursorManager.set_target()
+		return
+	CursorManager.set_default()
 
 func _find_visible_rover_on_tile(tile_idx: int) -> Rover:
 	for r: Rover in GameState.rovers:
@@ -269,23 +291,45 @@ func _find_visible_rover_on_tile(tile_idx: int) -> Rover:
 			return r
 	return null
 
-## Live path preview: while a selected, non-moving rover exists, hovering a
-## reachable tile shows the route (white border, point 3) and the aggregate
-## loss chance for it. Left untouched while the rover is en route, so the
-## committed path stays highlighted for the whole trip.
-func _update_hover(screen_pos: Vector2) -> void:
-	if selected_rover == null or selected_rover.state == Rover.State.MOVING:
-		return
+## Live path preview: while a rover is selected, hovering a reachable tile
+## shows the route (white border, point 3) and the aggregate loss chance for
+## it. Two modes once the rover is already MOVING:
+## - plain hover: previews a reroute (Rover.redirect_to) from the rover's
+##   current live position straight to the hovered tile.
+## - Shift held: previews a queued leg (Rover.queue_to) instead - the overlay
+##   shows the current committed path *plus* a new segment from wherever
+##   it/the queue currently ends to the hovered tile, so you can see both the
+##   trip already underway and the one you're about to add.
+func _update_hover(screen_pos: Vector2, shift_held: bool) -> void:
 	var hit_dir := Moon.raycast_sphere(camera, screen_pos, moon.global_position, moon.base_radius)
 	if hit_dir == Vector3.ZERO:
 		risk_label.visible = false
 		moon.clear_path_overlay()
+		CursorManager.set_default()
 		return
 	var tile_idx := moon.find_nearest_tile_index(_to_moon_local(hit_dir))
-	if tile_idx < 0 or moon.tiles[tile_idx].is_impassable():
+	if tile_idx < 0:
 		risk_label.visible = false
 		moon.clear_path_overlay()
+		CursorManager.set_default()
 		return
+	_update_hover_cursor(tile_idx)
+
+	## No rover selected (or the tile's unreachable/impassable): just show
+	## what's on the tile - terrain type and its own risk - with no route
+	## implied. A selected, movable rover upgrades this to the full
+	## reroute/queue path preview below.
+	if selected_rover == null or moon.tiles[tile_idx].is_impassable():
+		moon.clear_path_overlay()
+		_show_tile_info(tile_idx)
+		return
+
+	if shift_held and selected_rover.state == Rover.State.MOVING:
+		_update_queue_hover(tile_idx)
+	else:
+		_update_redirect_hover(tile_idx)
+
+func _update_redirect_hover(tile_idx: int) -> void:
 	var tile_path := GameState.nav_graph.find_tile_path(selected_rover.direction, moon.tiles[tile_idx].direction)
 	if tile_path.is_empty():
 		risk_label.visible = false
@@ -295,8 +339,69 @@ func _update_hover(screen_pos: Vector2) -> void:
 	var risk := NavGraph.aggregate_risk(moon, tile_path)
 	_show_risk_label(tile_idx, risk)
 
+func _update_queue_hover(tile_idx: int) -> void:
+	var anchor_dir := selected_rover.queue_anchor_direction()
+	var extra_path := GameState.nav_graph.find_tile_path(anchor_dir, moon.tiles[tile_idx].direction)
+	if extra_path.is_empty():
+		risk_label.visible = false
+		moon.clear_path_overlay()
+		return
+
+	var combined := PackedInt32Array(selected_rover.path)
+	## extra_path starts at the anchor tile - when nothing's queued yet that's
+	## the same tile the current path already ends on, so drop the duplicate.
+	var start := 1 if (selected_rover.queued_directions.is_empty() and not combined.is_empty()) else 0
+	for i in range(start, extra_path.size()):
+		combined.append(extra_path[i])
+
+	moon.set_path_overlay(combined)
+	var risk := NavGraph.aggregate_risk(moon, extra_path)
+	_show_risk_label(tile_idx, risk)
+
 func _show_risk_label(tile_idx: int, risk: float) -> void:
+	_position_tile_label(tile_idx)
+	var lines: Array[String] = [Settings.t("risk_total", [int(round(risk * 100.0))])]
+	var terrain := _terrain_label(moon.tiles[tile_idx].visual_variant)
+	if terrain != "":
+		lines.append(terrain)
+	risk_label.text = "\n".join(lines)
+	risk_label.visible = true
+
+## Plain hover info with no rover selected (or no route implied) - the
+## tile's own terrain type and, if any, its own risk percent. Point 4.
+func _show_tile_info(tile_idx: int) -> void:
+	var tile := moon.tiles[tile_idx]
+	var lines: Array[String] = []
+	var terrain := _terrain_label(tile.visual_variant)
+	if terrain != "":
+		lines.append(terrain)
+	if tile.risk > 0.0:
+		lines.append(Settings.t("risk_total", [int(round(tile.risk))]))
+	if lines.is_empty():
+		risk_label.visible = false
+		return
+	_position_tile_label(tile_idx)
+	risk_label.text = "\n".join(lines)
+	risk_label.visible = true
+
+func _position_tile_label(tile_idx: int) -> void:
 	var dir: Vector3 = moon.tiles[tile_idx].direction.normalized()
 	risk_label.global_position = moon.to_global(dir * (moon.base_radius * 1.05))
-	risk_label.text = Settings.t("risk_total", [int(round(risk * 100.0))])
-	risk_label.visible = true
+
+func _terrain_label(variant: HexTile.VisualVariant) -> String:
+	match variant:
+		HexTile.VisualVariant.MOUNTAIN:
+			return Settings.t("terrain_mountain")
+		HexTile.VisualVariant.TALL_MOUNTAINS:
+			return Settings.t("terrain_tall_mountains")
+		HexTile.VisualVariant.CRATERS:
+			return Settings.t("terrain_craters")
+		HexTile.VisualVariant.BIG_CRATER:
+			return Settings.t("terrain_big_crater")
+		HexTile.VisualVariant.BUGS_RED:
+			return Settings.t("terrain_bugs_red")
+		HexTile.VisualVariant.BUGS_YELLOW:
+			return Settings.t("terrain_bugs_yellow")
+		HexTile.VisualVariant.BUGS_PURPLE:
+			return Settings.t("terrain_bugs_purple")
+	return ""
